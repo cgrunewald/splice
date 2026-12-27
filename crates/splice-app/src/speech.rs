@@ -59,7 +59,13 @@ pub fn fetch_model() -> Result<PathBuf> {
     }
     let mut hasher = Sha256::new();
     let mut file = std::fs::File::open(&partial)?;
-    std::io::copy(&mut file, &mut hasher)?;
+    let mut buffer = vec![0u8; 1 << 16];
+    loop {
+        match std::io::Read::read(&mut file, &mut buffer)? {
+            0 => break,
+            n => hasher.update(&buffer[..n]),
+        }
+    }
     let hex: String = hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if hex != MODEL_SHA256 {
         let _ = std::fs::remove_file(&partial);

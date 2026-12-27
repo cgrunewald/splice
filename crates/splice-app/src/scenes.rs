@@ -370,6 +370,7 @@ fn gradient(g: &motion::Gradient, w: f32, h: f32, opacity: f64) -> Brush<'static
         let r = (w / 2.0).max(0.5);
         RadialGradient::new(
             Point::from_xy(0.0, 0.0),
+            0.0,
             Point::from_xy(0.0, 0.0),
             r,
             stops,

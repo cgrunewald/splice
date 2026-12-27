@@ -141,19 +141,32 @@ fn build(mix: Arc<Mutex<Mix>>) -> anyhow::Result<(cpal::Stream, u32)> {
         .default_output_device()
         .ok_or_else(|| anyhow::anyhow!("no output device"))?;
     let supported = device.default_output_config()?;
-    let rate = supported.sample_rate().0;
+    let rate = supported.sample_rate();
     let channels = supported.channels() as usize;
     let config: cpal::StreamConfig = supported.config();
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => device.build_output_stream(
-            &config,
+            config,
             move |out: &mut [f32], _| fill(&mix, out, channels, |v| v),
             |e| eprintln!("splice: audio error {e}"),
             None,
         )?,
         cpal::SampleFormat::I16 => device.build_output_stream(
-            &config,
+            config,
             move |out: &mut [i16], _| fill(&mix, out, channels, |v| (v * 32767.0) as i16),
+            |e| eprintln!("splice: audio error {e}"),
+            None,
+        )?,
+        // What sound cards opened directly offer, with no sound server between.
+        cpal::SampleFormat::I32 => device.build_output_stream(
+            config,
+            move |out: &mut [i32], _| fill(&mix, out, channels, cpal::Sample::from_sample),
+            |e| eprintln!("splice: audio error {e}"),
+            None,
+        )?,
+        cpal::SampleFormat::I24 => device.build_output_stream(
+            config,
+            move |out: &mut [cpal::I24], _| fill(&mix, out, channels, cpal::Sample::from_sample),
             |e| eprintln!("splice: audio error {e}"),
             None,
         )?,

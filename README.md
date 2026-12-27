@@ -11,6 +11,7 @@
   <a href="https://github.com/ArchAstro/splice/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/ArchAstro/splice?color=ef6a55&label=release"></a>
   <a href="https://github.com/ArchAstro/splice/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/ArchAstro/splice/ci.yml?branch=main&label=ci"></a>
   <img alt="macOS 13+" src="https://img.shields.io/badge/macOS-13%2B-12151f">
+  <img alt="Linux (from source)" src="https://img.shields.io/badge/Linux-from%20source-12151f">
   <img alt="Rust 1.90+" src="https://img.shields.io/badge/rust-1.90%2B-12151f">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-12151f"></a>
 </p>
@@ -77,8 +78,40 @@ To build from source instead (needs Rust 1.90+ and `brew install ffmpeg`):
 git clone https://github.com/ArchAstro/splice && cd splice
 make install       # builds splice into ~/.cargo/bin and links the skill
 make run           # or run it straight from the checkout
-make install-app   # Splice.app in /Applications
+make install-app   # Splice.app in /Applications (Mac)
 ```
+
+### Linux
+
+There is no prebuilt Splice for Linux yet; build it from source as above.
+It needs a desktop with Vulkan, ffmpeg, fontconfig, and these to build:
+
+```sh
+sudo pacman -S --needed base-devel alsa-lib libxkbcommon libxkbcommon-x11 wayland ffmpeg fontconfig        # Arch
+sudo apt install build-essential pkg-config libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev \
+                 libwayland-dev ffmpeg fontconfig                                                          # Debian, Ubuntu
+```
+
+`make install` also adds Splice to your applications, and opens `.splice`
+files with it. What differs from the Mac:
+
+- **Keys**: Ctrl is ⌘ and Alt is ⌥ (Ctrl+Z, Ctrl+Shift+A), F11 is full screen,
+  and Ctrl+Y redoes too. There is no menu bar: Ctrl+/ or F1 opens the command
+  menu, which has every command. `splice ctl key` takes `cmd-` as Ctrl.
+- **Files**: movies go in your Videos folder (`~/Videos/Splice`), symbols and
+  settings in `~/.local/share/splice`, renders in `~/.cache/splice`.
+- **Fonts**: a title in a font you don't have (Helvetica Neue, say) is drawn
+  in the closest one you do, as fontconfig picks it. The project keeps the
+  name, so it looks as it did back on the Mac.
+- **Recording** the screen or a window needs a Wayland desktop with
+  `ext-image-copy-capture` (Hyprland, Sway, COSMIC); others say so in the
+  Record tab. Sound comes from PipeWire (`pw-dump` lists the microphones),
+  cameras from Video4Linux, and ffmpeg does the encoding (x264, x265).
+  Splice's own windows and sound are in what it records, clicks are not
+  noted (a Wayland desktop doesn't tell), and there are no mic modes.
+- **`splice ctl click`, `hover`, `drag` and `scroll`** work in a window
+  started with `SPLICE_POINTER=1 splice`, on Wayland. They reach only that
+  window and never move your pointer.
 
 ## Using it
 

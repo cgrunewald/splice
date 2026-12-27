@@ -591,7 +591,7 @@ impl Editor {
                     .top_0()
                     .left(relative((*b / beats) as f32))
                     .pl(px(3.0))
-                    .font_family(MONO_FONT)
+                    .font_family(mono_font())
                     .text_size(px(10.0))
                     .text_color(Theme::overlay())
                     .child((i + 1).to_string())
@@ -631,7 +631,7 @@ impl Editor {
                             .child(slower)
                             .child(
                                 div()
-                                    .font_family(MONO_FONT)
+                                    .font_family(mono_font())
                                     .text_size(px(12.0))
                                     .text_color(Theme::text())
                                     .child(if tempo_map {
@@ -646,7 +646,7 @@ impl Editor {
                     .child(
                         div().flex().items_center().gap(px(8.0)).child(caps("Meter")).child(
                             div()
-                                .font_family(MONO_FONT)
+                                .font_family(mono_font())
                                 .text_size(px(12.0))
                                 .text_color(Theme::text())
                                 .child(meter),
@@ -655,7 +655,7 @@ impl Editor {
                     .child(
                         div().flex().items_center().gap(px(8.0)).child(caps("Bars")).child(
                             div()
-                                .font_family(MONO_FONT)
+                                .font_family(mono_font())
                                 .text_size(px(12.0))
                                 .text_color(Theme::text())
                                 .child(bar_ticks.len().saturating_sub(1).max(1).to_string()),
@@ -820,7 +820,7 @@ impl Editor {
                             .pl(px(3.0))
                             .flex()
                             .items_center()
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_size(px(8.0))
                             .line_height(px(9.0))
                             .text_color(gpui::rgba(0x12151fd9))
@@ -939,7 +939,7 @@ impl Editor {
                     .when_some(label, |d, label| {
                         d.child(
                             div()
-                                .font_family(MONO_FONT)
+                                .font_family(mono_font())
                                 .text_size(px(if drums { 8.0 } else { 9.0 }))
                                 .line_height(px(10.0))
                                 .text_color(Theme::subtext())
@@ -1185,7 +1185,7 @@ impl Editor {
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .font_family(MONO_FONT)
+                    .font_family(mono_font())
                     .text_size(px(9.5))
                     .text_color(Theme::muted())
                     .child(readout),
@@ -1319,7 +1319,7 @@ impl Editor {
                 (added.0, added.1, true)
             }
         };
-        let shift = event.modifiers.shift || event.modifiers.platform;
+        let shift = event.modifiers.shift || event.modifiers.secondary();
         if let Some(bench) = &mut self.workbench {
             if shift {
                 if !bench.notes.contains(&(part, phrase, note)) {
@@ -1639,7 +1639,7 @@ impl Editor {
                                 .bg(gpui::rgba(0xef6a5522))
                                 .border_1()
                                 .border_color(Theme::error())
-                                .font_family(MONO_FONT)
+                                .font_family(mono_font())
                                 .text_size(px(11.0))
                                 .line_height(px(16.0))
                                 .text_color(Theme::text())
@@ -1654,7 +1654,7 @@ impl Editor {
                             .overflow_scroll()
                             .py(px(10.0))
                             .pr(px(10.0))
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_size(px(11.0))
                             .line_height(px(17.0))
                             .children(lines),

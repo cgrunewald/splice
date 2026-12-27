@@ -441,7 +441,7 @@ impl Editor {
                 // VS Code when it is here, else the Mac's text editor.
                 let code = std::process::Command::new("code").arg(&file).spawn();
                 if code.is_err() {
-                    let _ = std::process::Command::new("open").arg("-t").arg(&file).spawn();
+                    crate::platform::edit_text(&file);
                 }
                 self.say("Editing the scene; every save re-renders it here.");
             }

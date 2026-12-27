@@ -199,6 +199,13 @@ fn draw_title(title: &Title, canvas: (u32, u32)) -> Picture {
     }
 }
 
+/// `font`, or what stands in for it here: projects name the Mac's fonts, and
+/// not every system has them.
+fn present(system: &FontSystem, font: &str) -> String {
+    let here = |name: &str| system.db().faces().any(|f| f.families.iter().any(|(n, _)| n == name));
+    crate::platform::family(font, here)
+}
+
 /// The family to set `text` in: `font`, unless it has no letters for the
 /// text's writing (most Latin fonts have no kanji or hangul). Then one font
 /// for all of it, chosen by what it holds; left to fallback, each run of a
@@ -215,8 +222,9 @@ fn family_for(system: &mut FontSystem, font: &str, text: &str, bold: bool) -> St
     } else if script(0x0e00..=0x0e7f) {
         "Thonburi"
     } else {
-        return font.to_string();
+        return present(system, font);
     };
+    let (font, wanted) = (&*present(system, font), &*present(system, wanted));
     let Some(sample) = text.chars().find(|c| !c.is_ascii() && !c.is_whitespace()) else {
         return font.to_string();
     };

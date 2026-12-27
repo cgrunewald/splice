@@ -5,6 +5,7 @@
 
 use crate::ffmpeg;
 use crate::recorder::{self, Click, Source};
+#[cfg(target_os = "macos")]
 use crate::session::dirs;
 use anyhow::{Context as _, Result, bail};
 use gpui::RenderImage;
@@ -21,10 +22,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+#[cfg(target_os = "macos")]
 static HELPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/splice-capture"));
 
 /// The helper, written out beside Splice's other caches the first time
 /// this build of it is needed.
+#[cfg(target_os = "macos")]
 pub fn helper() -> Result<PathBuf> {
     if HELPER.is_empty() {
         bail!("recording needs macOS");
@@ -41,6 +44,23 @@ pub fn helper() -> Result<PathBuf> {
         std::fs::rename(&partial, &path)?;
     }
     Ok(path)
+}
+
+/// The helper, about to be run as `splice-capture <what>`.
+#[cfg(target_os = "macos")]
+fn helper_command(what: &str) -> Result<Command> {
+    let mut command = Command::new(helper()?);
+    command.arg(what);
+    Ok(command)
+}
+
+/// The helper is Splice itself here (`linux::helper`), run by the way to
+/// this very program, which still works once a newer one replaced its file.
+#[cfg(not(target_os = "macos"))]
+fn helper_command(what: &str) -> Result<Command> {
+    let mut command = Command::new("/proc/self/exe");
+    command.args([crate::linux::helper::NAME, what]);
+    Ok(command)
 }
 
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
@@ -63,10 +83,7 @@ pub struct Devices {
 
 /// Blocking: a fraction of a second.
 pub fn devices() -> Result<Devices> {
-    let output = Command::new(helper()?)
-        .arg("devices")
-        .output()
-        .context("running splice-capture")?;
+    let output = helper_command("devices")?.output().context("running splice-capture")?;
     if !output.status.success() {
         bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
     }
@@ -171,7 +188,13 @@ fn display_id(number: u32) -> Result<u32> {
         .into_iter()
         .find(|d| d.number == number)
         .map(|d| d.id)
-        .with_context(|| format!("there is no display {number}"))
+        .with_context(|| {
+            #[cfg(not(target_os = "macos"))]
+            if let Some(why) = crate::linux::screen::unavailable() {
+                return why;
+            }
+            format!("there is no display {number}")
+        })
 }
 
 /// The sources, as the helper numbers them.
@@ -263,8 +286,7 @@ pub enum Happened {
 
 impl Live {
     pub fn start(config: Value, area: Option<Source>) -> Result<Live> {
-        let mut child = Command::new(helper()?)
-            .arg("run")
+        let mut child = helper_command("run")?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

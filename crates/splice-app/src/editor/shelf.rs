@@ -388,7 +388,7 @@ impl Editor {
                     .text_size(px(11.0))
                     .line_height(px(16.0))
                     .text_color(Theme::overlay())
-                    .child(hint),
+                    .child(crate::platform::said(hint)),
             )
             .child(div().flex().flex_wrap().gap(px(render::CARD_GAP)).children(cards))
             .into_any_element()

@@ -539,7 +539,7 @@ impl Editor {
                     .flex_none()
                     .flex()
                     .justify_end()
-                    .font_family(MONO_FONT)
+                    .font_family(mono_font())
                     .text_size(px(10.5))
                     .text_color(Theme::muted())
                     .child(field.format(value, canvas_height)),
@@ -2553,7 +2553,7 @@ impl Editor {
 
     pub(super) fn title_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
-        let (cmd, alt) = (k.modifiers.platform, k.modifiers.alt);
+        let (cmd, alt) = crate::platform::editing(k);
         let prev = |text: &str, at: usize| text[..at].char_indices().next_back().map_or(0, |(i, _)| i);
         let next = |text: &str, at: usize| text[at..].chars().next().map_or(at, |c| at + c.len_utf8());
         // Where a word starts, going left.

@@ -922,9 +922,9 @@ impl Editor {
                         window.dispatch_action(action, cx);
                         json!({ "ok": true, "ran": label })
                     }
-                    _ => fail(format!(
+                    _ => fail(crate::platform::said(format!(
                         "no command matches `{words}`; the command menu (Cmd-/) lists them"
-                    )),
+                    ))),
                 }
             }
             "save" => match self.doc.save(text("label")) {

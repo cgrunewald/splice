@@ -30,7 +30,11 @@ pub fn whisper() -> Option<PathBuf> {
 }
 
 /// What to say when the recognizer is missing.
+#[cfg(target_os = "macos")]
 pub const INSTALL: &str = "Captions need whisper.cpp, which hears speech on this Mac: brew install whisper-cpp";
+#[cfg(not(target_os = "macos"))]
+pub const INSTALL: &str = "Captions need whisper.cpp, which hears speech on this computer: install it so that \
+                           `whisper-cli` is on your PATH";
 
 /// Downloads the speech model if it is not here yet, checking it is the one
 /// expected before keeping it. Blocking.

@@ -3,7 +3,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/ArchAstro/splice/main/install.sh | sh
 #
-# Splice runs on macOS. It uses ffmpeg for import, playback and export; if
+# This is for macOS. On Linux, build Splice from a checkout (scripts/install.sh).
+# It uses ffmpeg for import, playback and export; if
 # ffmpeg is missing this offers to install it with Homebrew.
 #
 # Settings (environment variables):
@@ -24,7 +25,11 @@ skills_dir="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
 say() { printf '%s\n' "$*"; }
 fail() { printf 'splice install: %s\n' "$*" >&2; exit 1; }
 
-[ "$(uname -s)" = "Darwin" ] || fail "Splice runs on macOS only."
+if [ "$(uname -s)" = "Linux" ]; then
+    fail "there is no prebuilt Splice for Linux yet; build it with:
+  git clone https://github.com/$repo && sh splice/scripts/install.sh"
+fi
+[ "$(uname -s)" = "Darwin" ] || fail "Splice runs on macOS and Linux only."
 case "$(uname -m)" in
     arm64) arch=arm64 ;;
     x86_64) arch=x64 ;;

@@ -305,7 +305,7 @@ impl Editor {
             return;
         };
         let k = &event.keystroke;
-        let (cmd, alt) = (k.modifiers.platform, k.modifiers.alt);
+        let (cmd, alt) = crate::platform::editing(k);
         let prev = |text: &str, at: usize| text[..at].char_indices().next_back().map_or(0, |(i, _)| i);
         let next = |text: &str, at: usize| text[at..].chars().next().map_or(at, |c| at + c.len_utf8());
         let word_left = |text: &str, at: usize| {
@@ -521,7 +521,7 @@ impl Editor {
                     .child(
                         div()
                             .id(("cue-time", id.0 as usize))
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_size(px(10.5))
                             .text_color(Theme::overlay())
                             .cursor_pointer()
@@ -921,7 +921,7 @@ impl Editor {
                     .justify_between()
                     .child(
                         div()
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_size(px(10.0))
                             .text_color(Theme::overlay())
                             .child(timecode(start, fps)),
@@ -940,7 +940,7 @@ impl Editor {
                                 div()
                                     .w(px(36.0))
                                     .text_center()
-                                    .font_family(MONO_FONT)
+                                    .font_family(mono_font())
                                     .text_size(px(11.0))
                                     .text_color(Theme::text())
                                     .child(seconds(duration)),

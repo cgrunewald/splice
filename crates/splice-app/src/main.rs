@@ -9,8 +9,15 @@ mod editor;
 mod ffmpeg;
 mod icons;
 mod library;
+#[cfg(not(target_os = "macos"))]
+mod linux;
 mod music;
+mod platform;
 mod player;
+#[cfg(target_os = "macos")]
+mod pointer;
+#[cfg(not(target_os = "macos"))]
+#[path = "linux/pointer.rs"]
 mod pointer;
 mod recorder;
 mod scenes;
@@ -30,9 +37,15 @@ fn main() {
     if args.first().is_some_and(|a| a == "ctl") {
         std::process::exit(ctl::cli(&args[1..]));
     }
+    #[cfg(not(target_os = "macos"))]
+    if args.first().is_some_and(|a| a == linux::helper::NAME) {
+        std::process::exit(linux::helper::main(&args[1..]));
+    }
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
     }
+    #[cfg(not(target_os = "macos"))]
+    pointer::relay();
     let open = args.iter().find(|a| !a.starts_with('-')).map(PathBuf::from);
 
     titles::warm();
@@ -65,6 +78,9 @@ fn main() {
                         traffic_light_position: Some(point(px(14.0), px(13.0))),
                     }),
                     window_min_size: Some(size(px(900.0), px(600.0))),
+                    // What the desktop knows the window by (splice.desktop).
+                    #[cfg(not(target_os = "macos"))]
+                    app_id: Some("splice".into()),
                     ..Default::default()
                 },
                 |window, cx| cx.new(|cx| Editor::new(open, window, cx)),

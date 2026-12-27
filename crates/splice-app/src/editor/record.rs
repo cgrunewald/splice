@@ -747,7 +747,7 @@ impl Editor {
             )
             .child(
                 div()
-                    .font_family(MONO_FONT)
+                    .font_family(mono_font())
                     .text_size(px(11.5))
                     .text_color(Theme::text())
                     .child(format!("{}:{:02}", s / 60, s % 60)),
@@ -1797,7 +1797,7 @@ impl Editor {
                                 .flex_1()
                                 .text_size(px(12.0))
                                 .text_color(Theme::text())
-                                .child("Sound the Mac plays"),
+                                .child(crate::platform::said("Sound the Mac plays")),
                         )
                         .child(switch(system))
                         .on_click(
@@ -1833,10 +1833,7 @@ impl Editor {
                         .text_size(px(11.0))
                         .line_height(px(15.0))
                         .text_color(Theme::accent())
-                        .child(format!(
-                            "Turn on {} for Splice in System Settings → Privacy & Security.",
-                            missing.join(" and ")
-                        )),
+                        .child(access_help(&missing)),
                 )
             })
     }
@@ -1885,15 +1882,19 @@ impl Editor {
                     .into_any_element()
             })
             .collect();
-        let toggles = vec![
+        let mut toggles = vec![
             chip("cursor", "Pointer", out.cursor)
                 .on_click(cx.listener(|this, _, _, cx| this.set_studio(cx, |s| s.output.cursor = !s.output.cursor)))
                 .into_any_element(),
-            chip("clicks", "Note clicks", out.clicks)
-                .tooltip(tip("Note where you click, to zoom in on later", None))
-                .on_click(cx.listener(|this, _, _, cx| this.set_studio(cx, |s| s.output.clicks = !s.output.clicks)))
-                .into_any_element(),
         ];
+        if crate::platform::HEARS_CLICKS {
+            toggles.push(
+                chip("clicks", "Note clicks", out.clicks)
+                    .tooltip(tip("Note where you click, to zoom in on later", None))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_studio(cx, |s| s.output.clicks = !s.output.clicks)))
+                    .into_any_element(),
+            );
+        }
         let is_default = self.rec.default.as_ref() == Some(studio);
         let last = self.rec.last.clone();
         div()
@@ -1992,6 +1993,9 @@ impl Editor {
                 }))
             }
             "mic-mode" => {
+                if cfg!(not(target_os = "macos")) {
+                    return Some(fail("microphone modes are macOS's; there are none here"));
+                }
                 let Some(live) = self.rec.live.as_mut().filter(|l| l.mic_mode.is_some()) else {
                     return Some(fail("the microphone isn't live: open the Record tab with a mic chosen"));
                 };
@@ -2250,6 +2254,20 @@ impl Editor {
         self.relive(cx);
         Ok(())
     }
+}
+
+/// How to allow what is `missing`.
+#[cfg(target_os = "macos")]
+fn access_help(missing: &[&str]) -> String {
+    format!(
+        "Turn on {} for Splice in System Settings → Privacy & Security.",
+        missing.join(" and ")
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn access_help(missing: &[&str]) -> String {
+    crate::linux::screen::unavailable().unwrap_or_else(|| format!("Splice cannot use: {}.", missing.join(", ")))
 }
 
 /// `--screen`: display:N (or N), window:APP, none.

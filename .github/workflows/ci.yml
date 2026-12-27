@@ -13,8 +13,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Splice is a Mac app (AppKit events, the window list, screencapture), so
-# everything that compiles it runs on macOS.
+# The Mac parts (AppKit events, the window list, the Swift recorder) only
+# compile on macOS, the Linux ones only on Linux, so each has its jobs.
 jobs:
   test:
     name: Test
@@ -40,6 +40,23 @@ jobs:
       - run: cargo doc --locked --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          components: clippy
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --yes libasound2-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            ffmpeg fontconfig fonts-liberation desktop-file-utils
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo test --locked --all-targets --all-features
+      - run: cargo run --locked --bin splice -- --version
+      - run: desktop-file-validate assets/linux/splice.desktop
 
   msrv:
     name: MSRV (1.90)

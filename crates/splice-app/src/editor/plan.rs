@@ -443,7 +443,7 @@ impl Editor {
                     ))
                     .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
                         // ⌘-click makes it the first: the face briefs lead with.
-                        if e.modifiers().platform && i > 0 {
+                        if e.modifiers().secondary() && i > 0 {
                             this.edit(cx, |p| {
                                 p.set_entry(id, |e| {
                                     let pic = e.pictures.remove(i);
@@ -1146,7 +1146,7 @@ impl Editor {
                             .w(px(64.0))
                             .truncate()
                             .text_size(px(9.5))
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_color(if on { Theme::text() } else { Theme::overlay() })
                             .child(caption),
                     )

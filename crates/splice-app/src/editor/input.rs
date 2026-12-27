@@ -148,7 +148,7 @@ impl Editor {
                     Some(list) => {
                         let mut out = Vec::new();
                         for k in list.iter().filter_map(Value::as_str) {
-                            match Keystroke::parse(k) {
+                            match crate::platform::keystroke(k) {
                                 Ok(stroke) => out.push(stroke),
                                 Err(_) => {
                                     return Some(fail(format!("`{k}` is not a key, e.g. cmd-k, escape, shift-left")));
@@ -171,13 +171,18 @@ impl Editor {
             _ => return Some(fail(format!("unknown input `{cmd}`"))),
         }
         let Some(target) = Target::of(window) else {
+            #[cfg(target_os = "macos")]
             return Some(fail("the window cannot take events"));
+            #[cfg(not(target_os = "macos"))]
+            return Some(fail(crate::pointer::NONE));
         };
         let count = steps.len();
         cx.spawn_in(window, async move |_, cx| {
             for step in steps {
                 // On the main thread, outside any gpui update: the window
                 // takes it as AppKit's own.
+                #[cfg(not(target_os = "macos"))]
+                cx.background_executor().timer(target.wait(&step)).await;
                 target.send(step, held);
                 cx.background_executor().timer(STEP).await;
             }

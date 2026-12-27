@@ -5,7 +5,7 @@
 //! then the tracks from the top layer down to track 0.
 
 use crate::library::PEAK_BUCKET;
-use crate::theme::{MONO_FONT, Theme, UI_FONT};
+use crate::theme::{Theme, mono_font, ui_font};
 use gpui::{
     App, Bounds, Corners, Font, Hsla, Pixels, Point, RenderImage, Rgba, SharedString, TextRun, Window, bounds, font,
     point, px, quad, size, transparent_black,
@@ -334,8 +334,8 @@ pub fn paint(b: Bounds<Pixels>, frame: Frame, window: &mut Window, cx: &mut App)
     let view = frame.view;
     let project = &frame.project;
     let n = project.tracks.len();
-    let ui = font(UI_FONT);
-    let mono = font(MONO_FONT);
+    let ui = font(ui_font());
+    let mono = font(mono_font());
 
     rect(window, b, Theme::panel(), 0.0);
 

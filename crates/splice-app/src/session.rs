@@ -37,7 +37,7 @@ pub fn dirs() -> &'static Dirs {
             .map_or_else(|| home.join(".splice/cache"), |b| b.cache_dir().to_path_buf());
         let projects = directories::UserDirs::new()
             .and_then(|u| u.video_dir().map(Path::to_path_buf))
-            .unwrap_or_else(|| home.join("Movies"))
+            .unwrap_or_else(|| home.join(crate::platform::MOVIES))
             .join("Splice");
         for dir in [&data, &cache.join("media"), &projects] {
             let _ = std::fs::create_dir_all(dir);

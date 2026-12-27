@@ -26,7 +26,8 @@ command -v splice && splice --version && splice ctl status
 
 ### Installing Splice and this skill
 
-Splice runs on macOS 13 or newer (Apple Silicon or Intel).
+Splice runs on macOS 13 or newer (Apple Silicon or Intel), and on Linux when
+built from source (below; the README lists the packages it needs). On a Mac:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ArchAstro/splice/main/install.sh | sh
@@ -45,11 +46,16 @@ user to https://rustup.rs rather than installing a toolchain yourself):
 git clone https://github.com/ArchAstro/splice && sh splice/scripts/install.sh
 ```
 
+On Linux: read ⌘ as Ctrl (`key cmd-t` works as it is); projects are in the
+Videos folder; `click`, `hover`, `drag` and `scroll` need a window started with
+`SPLICE_POINTER=1 splice` on Wayland; and recording notes no clicks and has no
+mic modes.
+
 Check it worked with `splice --version`, then have the user open Splice.
 Running the installer again updates it. To remove it: delete
 `/Applications/Splice.app`, `~/.local/bin/splice` and
 `~/.claude/skills/splice`. Projects (`.splice` files) and recordings in
-`~/Movies/Splice` are the user's; never delete them.
+`~/Movies/Splice` (Linux: `~/Videos/Splice`) are the user's; never delete them.
 
 ## 1. See what is open
 
@@ -251,7 +257,7 @@ splice ctl style --clip 12 --animate pop --by letter     # --animate none: all a
   captioning after. `captions --spelling` lists both.
 
 - Captions are heard on this Mac with whisper.cpp; if it is missing the
-  reply says to `brew install whisper-cpp`. The first time, a 148 MB speech
+  reply says how to install it (`brew install whisper-cpp` on a Mac). The first time, a 148 MB speech
   model downloads (the person sees a note). Read the captions back (`read`)
   and fix misheard words with `style --clip C --text …`; a caption's word
   timings stay with it as long as the number of words does not change.

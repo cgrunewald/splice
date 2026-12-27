@@ -80,5 +80,4 @@ impl Theme {
     }
 }
 
-pub const UI_FONT: &str = ".SystemUIFont";
-pub const MONO_FONT: &str = "Menlo";
+pub use crate::platform::{mono_font, ui_font};

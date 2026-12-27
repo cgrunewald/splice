@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Splice
+GenericName=Video Editor
+Comment=A small, quiet video editor you can talk to
+Exec=splice %f
+Icon=splice
+Terminal=false
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=application/x-splice;
+Keywords=video;movie;edit;cut;record;
+StartupWMClass=splice

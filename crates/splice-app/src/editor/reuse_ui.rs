@@ -18,7 +18,7 @@ pub const MENU: &[(&str, &str)] = &[
     ("Edit symbol", "symbol"),
     ("Rename…", "text"),
     ("Duplicate…", "copy"),
-    ("Show in Finder", "folder"),
+    (crate::platform::SHOW, "folder"),
     ("Move to Trash", "trash"),
 ];
 
@@ -246,12 +246,9 @@ impl Editor {
                         .gap(px(3.0))
                         .child(field)
                         .when(typing, |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(Theme::overlay())
-                                    .child("The picture follows as you type · ⌘↩ or Esc to finish"),
-                            )
+                            d.child(div().text_size(px(10.0)).text_color(Theme::overlay()).child(
+                                crate::platform::said("The picture follows as you type · ⌘↩ or Esc to finish"),
+                            ))
                         })
                         .into_any_element()
                 }
@@ -297,7 +294,7 @@ impl Editor {
                                         .border_color(Theme::edge())
                                         .bg(gpui::rgba(color)),
                                 )
-                                .child(div().w(px(110.0)).font_family(MONO_FONT).child(self.words_box(
+                                .child(div().w(px(110.0)).font_family(mono_font()).child(self.words_box(
                                     format!("hex-{pid}"),
                                     id,
                                     Typing::Hex(pid.clone()),
@@ -360,8 +357,10 @@ impl Editor {
                 (format!("{what}{lost}"), true)
             }
             UseState::Missing => (
-                "Not in your symbols on this Mac. This movie keeps its own copy, so it still plays; keep it to reuse it."
-                    .to_string(),
+                crate::platform::said(
+                    "Not in your symbols on this Mac. This movie keeps its own copy, so it still plays; keep it to reuse it.",
+                )
+                .to_string(),
                 true,
             ),
         };
@@ -658,7 +657,7 @@ impl Editor {
                 ))
                 .child(
                     div()
-                        .font_family(MONO_FONT)
+                        .font_family(mono_font())
                         .text_size(px(12.0))
                         .text_color(Theme::text())
                         .child(shown),
@@ -735,7 +734,7 @@ impl Editor {
                             .text_size(px(11.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .hover(|s| s.bg(Theme::subtext()))
-                            .child("Publish  ⌘S")
+                            .child(crate::platform::said("Publish  ⌘S"))
                             .on_click(cx.listener(|this, _, window, cx| this.save(&Save, window, cx))),
                     )
                 })
@@ -814,7 +813,7 @@ impl Editor {
                     .child(
                         badge(
                             div()
-                                .font_family(MONO_FONT)
+                                .font_family(mono_font())
                                 .text_size(px(9.5))
                                 .text_color(Theme::text())
                                 .child(format!("0:{:02}", secs(duration).round() as u64))

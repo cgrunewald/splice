@@ -11,8 +11,9 @@ Thanks for helping improve Splice.
 
 ## Development setup
 
-Splice is a Mac app. It needs macOS 13 or newer, Rust 1.90 or newer, and
-ffmpeg (`brew install ffmpeg`) for import, playback and export.
+Splice runs on macOS 13 or newer and on Linux. It needs Rust 1.90 or newer,
+and ffmpeg (`brew install ffmpeg`, or your distribution's package) for import,
+playback and export. The README lists what else Linux needs to build it.
 
 ```console
 git clone https://github.com/ArchAstro/splice.git
@@ -31,11 +32,19 @@ the tests: the timeline model and its edits, looks and motion, scores, scenes,
 the story, the project file, and export plans. Put behavior there when you can
 and test it there.
 
+In `crates/splice-app`, what is the Mac's own (AppKit events, the window list,
+the Swift recorder) sits behind `cfg(target_os = "macos")` beside its Linux
+counterpart in `src/linux`; names of keys, fonts and folders are in
+`src/platform.rs`. Text in the interface is written for the Mac ("⌘Z", "in
+Finder") and `platform::said` puts it in the other system's words. CI builds
+and tests both.
+
 For changes you can only judge by looking, drive the running app with
 `splice ctl`: `splice ctl frame 3 out.png` renders a frame as export draws it,
 `splice ctl scene sheet --media M sheet.png` shows a scene's motion, and
 `splice ctl ui`, `click`, `hover`, `drag`, `scroll`, `key` and `type` operate
-the window as a person would (see the README).
+the window as a person would (see the README; on Linux, start it with
+`SPLICE_POINTER=1` for the mouse ones).
 
 Before opening a pull request, run the same checks as CI (`make
 release-check` runs them all):

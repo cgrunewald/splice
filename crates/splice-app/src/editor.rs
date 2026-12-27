@@ -7,7 +7,7 @@ use crate::ffmpeg::{self, file_name};
 use crate::library::{self, Library};
 use crate::player::Player;
 use crate::session::{Document, Layout, Recent, dirs};
-use crate::theme::{MONO_FONT, Theme, UI_FONT};
+use crate::theme::{Theme, mono_font, ui_font};
 use crate::timeline::{self, ClipArt, Ghost, GutterButton, Hit, View};
 use crate::titles;
 use gpui::{
@@ -84,7 +84,7 @@ impl Render for DragChip {
             .shadow_lg()
             .text_size(px(11.5))
             .text_color(Theme::text())
-            .font_family(UI_FONT)
+            .font_family(ui_font())
             .child(self.0.clone())
     }
 }
@@ -345,7 +345,7 @@ impl Editor {
 
         if !ffmpeg::available() {
             status = Some(Status {
-                text: "ffmpeg is not installed — run `brew install ffmpeg` to import, play and export".into(),
+                text: ffmpeg::MISSING.into(),
                 error: true,
                 at: Instant::now(),
             });
@@ -941,7 +941,7 @@ impl Editor {
 
     fn say(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
-            text: text.into(),
+            text: crate::platform::said(text.into() as String).to_string(),
             error: false,
             at: Instant::now(),
         });
@@ -949,7 +949,7 @@ impl Editor {
 
     fn say_error(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
-            text: text.into(),
+            text: crate::platform::said(text.into() as String).to_string(),
             error: true,
             at: Instant::now(),
         });
@@ -1018,7 +1018,7 @@ impl Editor {
     fn timeline_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus);
         let p = self.local(event.position);
-        let shift = event.modifiers.shift || event.modifiers.platform;
+        let shift = event.modifiers.shift || event.modifiers.secondary();
         // A keyframe's mark: the playhead goes to it, and a drag moves it.
         if !shift
             && let Some((id, at)) = timeline::keyframe_at(&self.doc.project, &self.view, &self.selection, p)
@@ -1262,7 +1262,7 @@ impl Editor {
     fn timeline_scroll(&mut self, event: &ScrollWheelEvent, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(16.0));
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
-        if event.modifiers.platform || event.modifiers.control {
+        if event.modifiers.secondary() || event.modifiers.control {
             let anchor = self.local(event.position).x;
             self.zoom((1.0 + dy / 200.0).clamp(0.5, 2.0), Some(anchor));
         } else {
@@ -1775,7 +1775,7 @@ impl Editor {
     fn overlay_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let typed = event.keystroke.key_char.clone();
-        let command = event.keystroke.modifiers.platform || event.keystroke.modifiers.control;
+        let command = event.keystroke.modifiers.secondary() || event.keystroke.modifiers.control;
         // The cast sheet's rows, counted before the overlay is borrowed.
         // Its entries, then a new character, place and thing.
         let castable = self.castable().len() + 2;

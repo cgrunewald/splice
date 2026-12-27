@@ -586,7 +586,7 @@ impl Editor {
         let pick = under.iter().find(|id| !clear(id)).or(under.first()).copied();
         match pick {
             Some(id) => {
-                if event.modifiers.shift || event.modifiers.platform {
+                if event.modifiers.shift || event.modifiers.secondary() {
                     if !self.selection.contains(&id) {
                         self.selection.push(id);
                     }

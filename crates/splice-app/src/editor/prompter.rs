@@ -663,7 +663,7 @@ impl Editor {
             div()
                 .w(px(68.0))
                 .text_center()
-                .font_family(MONO_FONT)
+                .font_family(mono_font())
                 .text_size(px(11.0))
                 .text_color(Theme::text())
                 .child(text)
@@ -738,7 +738,7 @@ impl Editor {
                                 .items_center()
                                 .justify_center()
                                 .gap(px(4.0))
-                                .font_family(MONO_FONT)
+                                .font_family(mono_font())
                                 .child(
                                     self.field(Target::Pace, "150", 11.0, cx)
                                         .tooltip(tip("Words a minute: click to type a pace (60 to 320)", None)),

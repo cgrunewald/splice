@@ -3,6 +3,7 @@
 //! reply. The client half turns a command line into a request; the editor
 //! answers it on the UI thread (`editor/agent.rs`).
 
+use crate::platform::said;
 use crate::session::dirs;
 use futures::channel::mpsc::{UnboundedReceiver, unbounded};
 use serde_json::{Map, Value, json};
@@ -942,7 +943,7 @@ fn help_for(command: &str) -> Option<String> {
 /// The `splice ctl` command line. Returns the exit code.
 pub fn cli(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h" | "help") {
-        println!("{USAGE}");
+        println!("{}", said(USAGE));
         return 0;
     }
     // Which window: --project anywhere in the arguments, else $SPLICE_PROJECT.
@@ -958,7 +959,7 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let args = &rest[..];
     if args.is_empty() {
-        println!("{USAGE}");
+        println!("{}", said(USAGE));
         return 0;
     }
     // `story help`, `symbol --help`…: that command's part of the usage. (A
@@ -968,7 +969,7 @@ pub fn cli(args: &[String]) -> i32 {
         && group != "scene"
         && let Some(lines) = help_for(group)
     {
-        println!("{lines}");
+        println!("{}", said(lines));
         return 0;
     }
     let request = match build(args) {
@@ -977,7 +978,7 @@ pub fn cli(args: &[String]) -> i32 {
             if !err.is_empty() {
                 eprintln!("splice ctl: {err}\n");
             }
-            eprintln!("{USAGE}");
+            eprintln!("{}", said(USAGE));
             return 2;
         }
     };

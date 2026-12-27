@@ -84,7 +84,7 @@ pub fn bind(cx: &mut App) {
     // Bare keys stay out of text fields, which take typing.
     const W: Option<&str> = Some("Workspace && !TextField");
     const T: Option<&str> = Some("TextField");
-    cx.bind_keys([
+    let bindings = [
         KeyBinding::new("cmd-n", NewProject, G),
         KeyBinding::new("cmd-o", Open, G),
         KeyBinding::new("cmd-s", Save, G),
@@ -149,6 +149,42 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new("-", ZoomOut, W),
         KeyBinding::new("m", ToggleMute, W),
         KeyBinding::new("h", ToggleHide, W),
+    ];
+    #[cfg(target_os = "macos")]
+    cx.bind_keys(bindings);
+    #[cfg(not(target_os = "macos"))]
+    bind_here(bindings, cx);
+}
+
+/// The same chords with Ctrl in the place of Cmd; what other systems
+/// expect beside them; and none for hiding, which only a Mac does.
+#[cfg(not(target_os = "macos"))]
+fn bind_here(bindings: impl IntoIterator<Item = KeyBinding>, cx: &mut App) {
+    const G: Option<&str> = Some("Splice");
+    cx.bind_keys(bindings.into_iter().filter_map(|b| {
+        if b.action().as_any().is::<HideApp>() || b.action().as_any().is::<HideOthers>() {
+            return None;
+        }
+        let keys: Vec<String> = b
+            .keystrokes()
+            .iter()
+            .map(|k| {
+                crate::platform::keystroke(&k.inner().unparse()).map_or_else(|_| k.inner().unparse(), |k| k.unparse())
+            })
+            .collect();
+        KeyBinding::load(
+            &keys.join(" "),
+            b.action().boxed_clone(),
+            b.predicate(),
+            false,
+            None,
+            &gpui::DummyKeyboardMapper,
+        )
+        .ok()
+    }));
+    cx.bind_keys([
+        KeyBinding::new("ctrl-y", Redo, G),
+        KeyBinding::new("alt-enter", ToggleFullScreen, G),
     ]);
 }
 
@@ -185,7 +221,7 @@ pub fn menus() -> Vec<Menu> {
                 MenuItem::action("Save Version", Save),
                 MenuItem::action("Save As…", SaveAs),
                 MenuItem::action("Versions…", Versions),
-                MenuItem::action("Show Project in Finder", RevealProject),
+                MenuItem::action(crate::platform::SHOW_PROJECT, RevealProject),
                 MenuItem::separator(),
                 MenuItem::action("Export Movie…", Export),
                 MenuItem::action("Export Draft…", ExportDraft),
@@ -281,7 +317,7 @@ pub fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Versions", "⇧⌘H", Box::new(Versions)),
         ("Open project", "⌘O", Box::new(Open)),
         ("New project", "⌘N", Box::new(NewProject)),
-        ("Show project in Finder", "", Box::new(RevealProject)),
+        (crate::platform::SHOW_PROJECT_COMMAND, "", Box::new(RevealProject)),
         ("Back one frame", "←", Box::new(StepBack)),
         ("Forward one frame", "→", Box::new(StepForward)),
         ("Back one second", "⇧←  J", Box::new(JumpBack)),

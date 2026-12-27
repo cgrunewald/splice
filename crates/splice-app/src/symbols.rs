@@ -265,10 +265,8 @@ pub fn delete(name: &str) -> Result<PathBuf> {
     if !path.exists() {
         bail!("there is no symbol called {name:?}");
     }
-    let home = directories::BaseDirs::new()
-        .map(|b| b.home_dir().to_path_buf())
-        .context("no home folder")?;
-    let trash = home.join(".Trash");
+    let base = directories::BaseDirs::new().context("no home folder")?;
+    let trash = crate::platform::trash(&base);
     std::fs::create_dir_all(&trash)?;
     let mut dest = trash.join(format!("{name}.{EXTENSION}"));
     let mut n = 2;
@@ -276,6 +274,7 @@ pub fn delete(name: &str) -> Result<PathBuf> {
         dest = trash.join(format!("{name} {n}.{EXTENSION}"));
         n += 1;
     }
+    crate::platform::note_trashed(&path, &dest)?;
     std::fs::rename(&path, &dest)?;
     Ok(dest)
 }

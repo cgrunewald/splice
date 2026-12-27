@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::icons;
-use gpui::{AnyView, App, BoxShadow, FontWeight, Hsla, Rgba, Stateful, Svg, hsla, svg};
+use crate::platform::{said, serif_font};
+use gpui::{AnyView, App, BoxShadow, Decorations, FontWeight, Hsla, Rgba, Stateful, Svg, hsla, svg};
 
 pub const TITLEBAR: f32 = 40.0;
 /// The crust showing between panels; also the grab area of each divider.
@@ -14,7 +15,6 @@ const BIN_MIN: f32 = 180.0;
 const TIMELINE_MIN: f32 = 170.0;
 /// The least the viewer keeps when the other panels grow.
 const VIEWER_MIN: (f32, f32) = (360.0, 220.0);
-const WORDMARK_FONT: &str = "Iowan Old Style";
 /// Cards in the left panel: the narrowest they get, the space between them,
 /// and their thumbnails' height for their width.
 pub(super) const CARD_MIN: f32 = 72.0;
@@ -48,7 +48,7 @@ impl Render for Tip {
             .border_1()
             .border_color(Theme::surface1())
             .shadow(shadow(0.35, 10.0, 3.0))
-            .font_family(UI_FONT)
+            .font_family(ui_font())
             .text_size(px(11.0))
             .text_color(Theme::text())
             .flex()
@@ -58,7 +58,7 @@ impl Render for Tip {
             .when_some(self.keys.clone(), |d, keys| {
                 d.child(
                     div()
-                        .font_family(MONO_FONT)
+                        .font_family(mono_font())
                         .text_size(px(10.0))
                         .text_color(Theme::muted())
                         .child(keys),
@@ -71,11 +71,11 @@ pub(super) fn tip(
     text: impl Into<SharedString>,
     keys: Option<&'static str>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-    let text: SharedString = text.into();
+    let text = said(text);
     move |_, cx| {
         cx.new(|_| Tip {
             text: text.clone(),
-            keys: keys.map(Into::into),
+            keys: keys.map(said),
         })
         .into()
     }
@@ -96,6 +96,23 @@ pub fn icon(name: &str, color: impl Into<Hsla>) -> Svg {
         .size(px(15.0))
         .flex_none()
         .text_color(color.into())
+}
+
+/// The window's own buttons, on a desktop that leaves them to the app (GNOME
+/// does; tiling ones have none). A Mac draws its own.
+fn window_buttons(window: &Window) -> Option<impl IntoElement + use<>> {
+    let ours = cfg!(not(target_os = "macos")) && matches!(window.window_decorations(), Decorations::Client { .. });
+    ours.then(|| {
+        div()
+            .ml(px(4.0))
+            .flex()
+            .items_center()
+            .child(icon_button("window-minimize", "minus", true).on_click(|_, window, _| window.minimize_window()))
+            .child(icon_button("window-zoom", "square", true).on_click(|_, window, _| window.zoom_window()))
+            .child(icon_button("window-close", "close", true).on_click(|_, window, cx| {
+                window.dispatch_action(Box::new(Quit), cx);
+            }))
+    })
 }
 
 /// A square icon control that brightens on hover.
@@ -241,7 +258,7 @@ impl Render for Editor {
             .flex_col()
             .bg(Theme::crust())
             .text_color(Theme::text())
-            .font_family(UI_FONT)
+            .font_family(ui_font())
             .text_sm()
             .on_action(cx.listener(Self::play_pause))
             .on_action(cx.listener(Self::split))
@@ -347,7 +364,7 @@ impl Render for Editor {
                 this.import_paths(paths.paths().to_vec(), place, None, cx);
             }))
             .child(self.story_keys(cx))
-            .child(self.render_titlebar(cx))
+            .child(self.render_titlebar(window, cx))
             .child(
                 div()
                     .id("workspace")
@@ -588,7 +605,7 @@ impl Editor {
             )
     }
 
-    fn render_titlebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = if self.doc.edited { "autosaved" } else { "saved" };
         let export = self.export.as_ref().map(|job| job.lock().unwrap().progress);
 
@@ -697,12 +714,12 @@ impl Editor {
             )
             .child(
                 div()
-                    .pl(px(84.0))
+                    .pl(px(crate::platform::TITLE_INSET))
                     .flex()
                     .items_center()
                     .child(
                         div()
-                            .font_family(WORDMARK_FONT)
+                            .font_family(serif_font())
                             .text_size(px(18.0))
                             .line_height(px(20.0))
                             .text_color(Theme::text())
@@ -751,7 +768,8 @@ impl Editor {
                             .on_click(cx.listener(|t, _, w, cx| t.open_palette(&CommandMenu, w, cx))),
                     )
                     .child(div().w(px(6.0)))
-                    .child(export_button),
+                    .child(export_button)
+                    .children(window_buttons(window)),
             )
     }
 
@@ -938,7 +956,7 @@ impl Editor {
                                     .when_some(badge, |d, badge| {
                                         d.child(
                                             div()
-                                                .font_family(MONO_FONT)
+                                                .font_family(mono_font())
                                                 .text_size(px(8.5))
                                                 .text_color(Theme::subtext())
                                                 .child(badge),
@@ -1034,7 +1052,7 @@ impl Editor {
                                         div()
                                             .text_size(px(10.5))
                                             .text_color(Theme::overlay())
-                                            .child("videos, images, sound · ⌘I"),
+                                            .child(said("videos, images, sound · ⌘I")),
                                     ),
                             )
                         })
@@ -1103,7 +1121,7 @@ impl Editor {
                                 .text_color(Theme::muted())
                                 .child("Nothing on the timeline yet"),
                         )
-                        .child(div().text_size(px(11.0)).text_color(Theme::overlay()).child(hint)),
+                        .child(div().text_size(px(11.0)).text_color(Theme::overlay()).child(said(hint))),
                 )
             }))
             .child(
@@ -1118,7 +1136,7 @@ impl Editor {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_size(px(11.5))
                             .flex()
                             .gap(px(6.0))
@@ -1206,7 +1224,7 @@ impl Editor {
                                 )
                                 .child(
                                     div()
-                                        .font_family(MONO_FONT)
+                                        .font_family(mono_font())
                                         .text_size(px(10.5))
                                         .text_color(Theme::subtext())
                                         .child(aspect_label),
@@ -1427,7 +1445,7 @@ impl Editor {
                 .child(
                     div()
                         .w(px(14.0))
-                        .font_family(MONO_FONT)
+                        .font_family(mono_font())
                         .text_size(px(10.0))
                         .text_color(Theme::surface2())
                         .child((i + 1).to_string()),
@@ -1556,7 +1574,7 @@ impl Editor {
                     .flex_none()
                     .child(
                         div()
-                            .font_family(MONO_FONT)
+                            .font_family(mono_font())
                             .text_size(px(10.0))
                             .child(format!("{}×{} · {} fps", s.width, s.height, s.fps)),
                     )
@@ -1569,7 +1587,7 @@ impl Editor {
                             .cursor_pointer()
                             .hover(|d| d.text_color(Theme::text()))
                             .child("Commands")
-                            .child(div().font_family(MONO_FONT).text_size(px(10.0)).child("⌘/"))
+                            .child(div().font_family(mono_font()).text_size(px(10.0)).child(said("⌘/")))
                             .on_click(cx.listener(|t, _, w, cx| t.open_palette(&CommandMenu, w, cx))),
                     ),
             )
@@ -1648,7 +1666,7 @@ impl Editor {
                                             .py(px(1.0))
                                             .rounded(px(4.0))
                                             .bg(Theme::ground())
-                                            .font_family(MONO_FONT)
+                                            .font_family(mono_font())
                                             .text_size(px(10.0))
                                             .text_color(Theme::muted())
                                             .child(detail),
@@ -1669,7 +1687,7 @@ impl Editor {
                 .border_color(Theme::rule())
                 .text_size(px(10.5))
                 .text_color(Theme::overlay())
-                .child(hint)
+                .child(said(hint))
         };
 
         let content = match &self.overlay {
@@ -1690,7 +1708,7 @@ impl Editor {
                 let items: Vec<_> = matches
                     .iter()
                     .enumerate()
-                    .map(|(i, (l, k, _))| (l.to_string(), k.to_string(), i == index, None))
+                    .map(|(i, (l, k, _))| (l.to_string(), said(*k).to_string(), i == index, None))
                     .collect();
                 let none = items.is_empty();
                 let query = self.overlay_query();
@@ -1826,7 +1844,7 @@ impl Editor {
                                     .flex_none()
                                     .text_size(px(11.0))
                                     .text_color(Theme::overlay())
-                                    .child(format!("{count} on this Mac")),
+                                    .child(said(format!("{count} on this Mac"))),
                             ),
                     )
                     .child(div().id("font-rows").p(px(6.0)).flex().flex_col().children(rows))

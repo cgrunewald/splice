@@ -3,6 +3,7 @@
 //! support is whatever the installed build offers, and a crash in a decoder
 //! never takes the editor with it.
 
+use crate::platform::said;
 use anyhow::{Context, Result, anyhow, bail};
 use gpui::RenderImage;
 use splice_core::model::MediaKind;
@@ -13,6 +14,12 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
+
+/// What to say when there is no ffmpeg.
+#[cfg(target_os = "macos")]
+pub const MISSING: &str = "ffmpeg is not installed — run `brew install ffmpeg` to import, play and export";
+#[cfg(not(target_os = "macos"))]
+pub const MISSING: &str = "ffmpeg is not installed — install your system's ffmpeg package to import, play and export";
 
 const IMAGE_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif",
@@ -41,14 +48,14 @@ fn ffmpeg() -> Result<&'static Path> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
     PATH.get_or_init(|| tool("ffmpeg"))
         .as_deref()
-        .ok_or_else(|| anyhow!("ffmpeg was not found (brew install ffmpeg)"))
+        .ok_or_else(|| anyhow!(said("ffmpeg was not found (brew install ffmpeg)")))
 }
 
 fn ffprobe() -> Result<&'static Path> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
     PATH.get_or_init(|| tool("ffprobe"))
         .as_deref()
-        .ok_or_else(|| anyhow!("ffprobe was not found (brew install ffmpeg)"))
+        .ok_or_else(|| anyhow!(said("ffprobe was not found (brew install ffmpeg)")))
 }
 
 pub fn available() -> bool {

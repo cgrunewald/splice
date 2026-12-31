@@ -185,7 +185,13 @@ impl Editor {
         let flag = |key: &str| request.get(key).and_then(Value::as_bool);
         let cmd = text("cmd").unwrap_or("");
         let answer = match cmd {
-            "score" | "scene" | "open" => return self.ctl_made(cmd, request, reply, window, cx),
+            "open" => return Some(self.ctl_open(request, window, cx)),
+            "gather" => return self.ctl_gather(request, reply, window, cx),
+            "secret" => return self.ctl_secret(request, reply, window, cx),
+            _ if plugin::find(cmd).is_some_and(|p| p.scripted()) => {
+                let plugin = plugin::find(cmd).expect("just asked");
+                return self.ctl_plugin(plugin, request, reply, window, cx);
+            }
             "story" if request["sub"] == json!("shot") => return self.ctl_shot(request, reply, cx),
             "story" if matches!(request["sub"].as_str(), Some("cast" | "brief" | "take")) => {
                 return self.ctl_plan(request, reply, cx);
@@ -198,7 +204,7 @@ impl Editor {
             "transition" | "speed" | "freeze" | "keyframe" | "leak" | "zoom" => self.ctl_effects(cmd, request, cx),
             "story" | "cue" | "view" => self.ctl_story(cmd, request, cx),
             "record" => return self.ctl_record(request, reply, cx),
-            "symbol" | "placeholder" | "hold" => return self.ctl_symbol(cmd, request, reply, cx),
+            "placeholder" | "hold" => return self.ctl_symbol(cmd, request, reply, cx),
             "ui" | "click" | "hover" | "drag" | "scroll" | "key" | "type" => {
                 return self.ctl_input(cmd, request, reply, window, cx);
             }
@@ -1458,7 +1464,7 @@ impl Editor {
     }
 
     /// A time field: seconds, or "end" for the end of the movie.
-    pub(super) fn time(&self, request: &Value, key: &str) -> Result<Option<Time>, String> {
+    pub fn time(&self, request: &Value, key: &str) -> Result<Option<Time>, String> {
         match request.get(key) {
             None | Some(Value::Null) => Ok(None),
             Some(Value::String(word)) if word == "end" => Ok(Some(self.doc.project.duration())),
@@ -1504,7 +1510,7 @@ impl Editor {
         self.clips(request)
     }
 
-    pub(super) fn find_media(&self, spec: &Value) -> Result<MediaId, String> {
+    pub fn find_media(&self, spec: &Value) -> Result<MediaId, String> {
         let media = &self.doc.project.media;
         let found = match spec {
             Value::Number(id) => media.iter().find(|m| Some(m.id.0) == id.as_u64()),

@@ -5,7 +5,8 @@
 //! splice --export <project.splice> <out.mp4> [--draft]
 //! splice --info <project.splice>             versions and media
 //! splice --still <scene.json> <out.png> [--size WxH] [--at T]
-//!                                             one frame of a scene, drawn here
+//!                                             one frame of a scene (or of what a
+//!                                             plugin reads), drawn here
 //! splice --version
 //! ```
 
@@ -74,7 +75,10 @@ fn still(scene: &Path, out: &Path, rest: &[String]) -> anyhow::Result<()> {
         }
     }
     let source = std::fs::read_to_string(scene)?;
-    crate::scenes::still_png(&source, size, at, out)?;
+    match crate::editor::plugin::reads(scene) {
+        Some(plugin) => plugin.still(&source, size, at, out)?,
+        None => crate::scenes::still_png(&source, size, at, out)?,
+    }
     println!("{}", out.display());
     Ok(())
 }

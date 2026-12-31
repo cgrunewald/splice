@@ -5445,6 +5445,7 @@ name = "splice-app"
 version = "0.5.3"
 dependencies = [
  "anyhow",
+ "base64",
  "blake3",
  "core-foundation 0.10.0",
  "cosmic-text 0.19.0",

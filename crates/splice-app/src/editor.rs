@@ -33,18 +33,23 @@ mod agent;
 mod effects;
 mod input;
 mod inspector;
-mod made;
+pub(crate) mod made;
 mod plan;
+pub(crate) mod plugin;
+mod plugins;
+mod prompt;
 mod prompter;
 mod record;
-mod render;
+pub(crate) mod render;
 mod reuse;
 mod reuse_ui;
+pub mod services;
 mod shelf;
 mod shots;
 mod stage;
 mod story;
 mod syntax;
+pub mod vault;
 mod workbench;
 
 pub(crate) use shelf::generated_name;
@@ -162,6 +167,8 @@ enum Overlay {
         query: String,
         index: usize,
     },
+    /// A line typed for a plugin.
+    Prompt(prompt::Prompt),
 }
 
 #[derive(Default)]
@@ -283,6 +290,14 @@ pub struct Editor {
     shown_pictures: HashMap<splice_core::bible::EntryId, usize>,
     /// The score or scene editor, when one is open.
     workbench: Option<workbench::Bench>,
+    /// What each plugin remembers while this window is open (`kept`).
+    plugin_state: HashMap<&'static str, Box<dyn std::any::Any>>,
+    /// Secrets typed since the window opened, by id.
+    secrets: HashMap<&'static str, vault::Key>,
+    /// What each service has to choose from, once asked.
+    offers: HashMap<&'static str, Vec<services::Offer>>,
+    /// Documents that services are making things for.
+    gathering: HashMap<MediaId, services::Gathering>,
     _ctl: Task<()>,
     _autosave: Task<()>,
     _watch: Task<()>,
@@ -294,7 +309,8 @@ pub enum Shelf {
     Media,
     Text,
     Color,
-    Symbols,
+    /// A plugin's shelf, by the plugin's id.
+    Plugin(&'static str),
 }
 
 impl Editor {
@@ -327,13 +343,13 @@ impl Editor {
             }
         });
 
-        // Saves to scenes' code made outside Splice come back in.
+        // Saves to documents made outside Splice come back in.
         let watch = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(700)).await;
                 if this
                     .update(cx, |editor, cx| {
-                        editor.poll_scenes(cx);
+                        editor.poll_code(cx);
                         editor.poll_symbols(cx);
                     })
                     .is_err()
@@ -412,6 +428,10 @@ impl Editor {
             symbols: reuse::Shelf::default(),
             made_wait: false,
             workbench: None,
+            plugin_state: HashMap::new(),
+            secrets: HashMap::new(),
+            offers: HashMap::new(),
+            gathering: HashMap::new(),
             mode: story::Mode::Edit,
             beat: None,
             typing: None,
@@ -547,8 +567,12 @@ impl Editor {
 
     /// Copies media into the project file so the project travels as one file.
     fn embed(&mut self, media: &Media, path: PathBuf, cx: &mut Context<Self>) {
+        self.embed_file(media.hash.clone(), media.ext.clone(), media.name.clone(), path, cx);
+    }
+
+    /// Copies a file into the project under its content hash.
+    fn embed_file(&mut self, hash: String, ext: String, name: String, path: PathBuf, cx: &mut Context<Self>) {
         let store_path = self.doc.path().to_path_buf();
-        let (hash, ext, name) = (media.hash.clone(), media.ext.clone(), media.name.clone());
         self.working += 1;
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -608,7 +632,36 @@ impl Editor {
             }
             return;
         }
+        // Documents a plugin reads come in at once: there is nothing to probe.
+        let (documents, media): (Vec<PathBuf>, Vec<PathBuf>) =
+            media.into_iter().partition(|p| plugin::reads(p).is_some());
+        let mut place = place;
+        let mut made = Vec::new();
+        let mut errors = Vec::new();
+        for path in documents {
+            let plugin = plugin::reads(&path).expect("just asked");
+            match plugin.import(&path) {
+                Ok((name, recipe)) => {
+                    let (id, clip) = self.add_recipe(name.clone(), recipe, place, cx);
+                    if let Some(end) = clip.and_then(|c| self.doc.project.clip(c)).map(|c| c.end()) {
+                        place = place.map(|(_, track)| (end, track));
+                    }
+                    made.push(serde_json::json!({ "id": id.0, "name": name, "made": plugin.id(),
+                                                  "clip": clip.map(|c| c.0) }));
+                }
+                Err(e) => errors.push(format!("{}: {e}", file_name(&path))),
+            }
+        }
+        if let Some(e) = errors.first() {
+            self.say_error(e.clone());
+        }
         if media.is_empty() {
+            if let Some(reply) = reply {
+                let clips: Vec<_> = made.iter().filter_map(|m| m["clip"].as_u64()).collect();
+                let answer = serde_json::json!({ "ok": errors.is_empty(), "media": made, "clips": clips,
+                                                 "errors": errors, "revision": self.doc.revision });
+                let _ = reply.send(answer.to_string());
+            }
             return;
         }
         self.working += 1;
@@ -630,8 +683,10 @@ impl Editor {
                         .collect::<Vec<anyhow::Result<_>>>()
                 })
                 .await;
-            this.update(cx, |editor, cx| editor.add_imported(probed, place, separate, reply, cx))
-                .ok();
+            this.update(cx, |editor, cx| {
+                editor.add_imported(probed, (made, errors), place, separate, reply, cx)
+            })
+            .ok();
         })
         .detach();
         cx.notify();
@@ -640,13 +695,15 @@ impl Editor {
     fn add_imported(
         &mut self,
         probed: Vec<anyhow::Result<(PathBuf, ffmpeg::Probe, String)>>,
+        // Plugins' documents that came with them, and what went wrong there.
+        (documents, failed): (Vec<serde_json::Value>, Vec<String>),
         place: Option<(Time, usize)>,
         separate: bool,
         reply: Option<std::sync::mpsc::Sender<String>>,
         cx: &mut Context<Self>,
     ) {
         self.working -= 1;
-        let mut errors = Vec::new();
+        let mut errors = failed;
         let mut added: Vec<(Media, PathBuf)> = Vec::new();
         let mut placed = Vec::new();
         let mut takes: Vec<serde_json::Value> = Vec::new();
@@ -736,6 +793,7 @@ impl Editor {
                     }
                     one
                 })
+                .chain(documents)
                 .collect();
             let clips: Vec<_> = placed.iter().map(|c| c.0).collect();
             let mut answer = serde_json::json!({
@@ -808,7 +866,7 @@ impl Editor {
         }
     }
 
-    fn edit<R>(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Project) -> R) -> R {
+    pub fn edit<R>(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Project) -> R) -> R {
         let result = self.doc.edit(f);
         self.after_edit();
         self.reconcile_made(cx);
@@ -816,7 +874,7 @@ impl Editor {
         result
     }
 
-    fn seek(&mut self, t: Time, cx: &mut Context<Self>) {
+    pub fn seek(&mut self, t: Time, cx: &mut Context<Self>) {
         let end = self.doc.project.duration();
         if self.player.is_playing() {
             self.audio.stop();
@@ -939,7 +997,7 @@ impl Editor {
         }
     }
 
-    fn say(&mut self, text: impl Into<String>) {
+    pub fn say(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
             text: crate::platform::said(text.into() as String).to_string(),
             error: false,
@@ -947,7 +1005,7 @@ impl Editor {
         });
     }
 
-    fn say_error(&mut self, text: impl Into<String>) {
+    pub fn say_error(&mut self, text: impl Into<String>) {
         self.status = Some(Status {
             text: crate::platform::said(text.into() as String).to_string(),
             error: true,
@@ -1340,7 +1398,7 @@ impl Editor {
     }
 
     fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
-        if self.delete_notes(cx) {
+        if self.bench_plugin().is_some_and(|p| p.delete(self, cx)) {
             return;
         }
         if self.selection.is_empty() {
@@ -1368,6 +1426,12 @@ impl Editor {
     }
 
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
+        // The app's chord comes before a sheet's own keys: with words being
+        // typed in one, it is those it means.
+        if let Overlay::SymbolName { all, .. } | Overlay::Prompt(prompt::Prompt { all, .. }) = &mut self.overlay {
+            *all = true;
+            return cx.notify();
+        }
         self.selection = self.doc.project.clips().map(|(_, c)| c.id).collect();
         cx.notify();
     }
@@ -1382,8 +1446,8 @@ impl Editor {
     }
 
     fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(bench) = &mut self.workbench {
-            bench.notes.clear();
+        if let Some(plugin) = self.bench_plugin() {
+            plugin.unselect(self);
         }
         if self.doc.undo() {
             self.after_edit();
@@ -1393,8 +1457,8 @@ impl Editor {
     }
 
     fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(bench) = &mut self.workbench {
-            bench.notes.clear();
+        if let Some(plugin) = self.bench_plugin() {
+            plugin.unselect(self);
         }
         if self.doc.redo() {
             self.after_edit();
@@ -1917,6 +1981,22 @@ impl Editor {
                         }
                         text.push_str(&c);
                         *all = false;
+                    }
+                }
+                _ => {}
+            },
+            Overlay::Prompt(prompt) => match key {
+                "escape" => return self.close_overlay(window, cx),
+                "enter" => return self.finish_prompt(window, cx),
+                "v" if command => {
+                    if let Some(pasted) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                        prompt.insert(pasted.lines().next().unwrap_or(""));
+                    }
+                }
+                _ if prompt.key(key, command) => {}
+                _ if !command => {
+                    if let Some(c) = typed.filter(|c| !c.chars().any(char::is_control)) {
+                        prompt.insert(&c);
                     }
                 }
                 _ => {}

@@ -418,7 +418,7 @@ splice ctl scene stretch --media 23 --at 12 --by 4 --wait     # 4s more from 12s
 - While the person has a scene open they may edit the same file (its
   `file` in `read`); `read` before you write so you do not undo their change.
 
-## 6a. Symbols: pieces reused across projects
+## 6b. Symbols: pieces reused across projects
 
 A symbol is a small timeline kept in the person's library (intro, lower
 third, logo sting, end card) and used in any project as one clip that renders
@@ -471,7 +471,7 @@ splice ctl symbol break --clip 40                         # back into ordinary c
 - A use is media whose `made` is `symbol`. Check it with `splice ctl frame`
   once its render is ready (`--wait`).
 
-## 6b. Story: plan the movie, then fill it
+## 6c. Story: plan the movie, then fill it
 
 The story is the plan: beats laid end to end from the start of the
 timeline. Each beat has a title, `story` (what happens) and `capture` (what
@@ -780,8 +780,8 @@ splice ctl wait --name Claude
   bar; after it returns, `Claude working` until you wait again.
 - The message JSON has `message` (what they typed), `playhead`, `selection`
   (the clips they had selected, in full) and `media_selected`. "This clip",
-  "here" and "now" mean those. When they wrote from a score or scene's
-  editor, `editing` names it ("this music", "this scene") and says how to
+  "here" and "now" mean those. When they wrote from a score or
+  scene's editor, `editing` names it ("this music", "this scene") and says how to
   read and change it.
 - Act, check with `frame`, then tell them in one line with `say`.
 - Then run `splice ctl wait` again to stay connected. Stop when the user

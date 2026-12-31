@@ -236,6 +236,8 @@ pub struct ClipArt {
     pub offline: bool,
     /// A use of a symbol with a newer version published.
     pub outdated: bool,
+    /// What happens when in media a plugin made, along the clip's foot.
+    pub marks: Arc<Vec<crate::editor::plugin::Mark>>,
 }
 
 /// A media drag hovering over the timeline.
@@ -785,6 +787,23 @@ fn paint_clip_art(
                 let _ = window.paint_image(area(tx, y, tile_w, picture_h), Corners::default(), image, 0, false);
             }
             i += 1;
+        }
+    }
+
+    // What a plugin's document has going on when: a line of blocks each.
+    for mark in art.marks.iter().filter(|_| !clip.frozen) {
+        const LINE: f32 = 5.0;
+        let place = |t: Time| x0 + view.x(clip.timeline_at(t)) - view.x(clip.start);
+        let (a, z) = (place(mark.at), place(mark.at + mark.duration));
+        let (from, to) = (a.min(z).max(visible_from), a.max(z).min(visible_to));
+        let top = y + ROW - 3.0 - LINE * (mark.row + 1) as f32;
+        if to > from && top > y + 18.0 {
+            rect(
+                window,
+                area(from, top, (to - from - 1.0).max(1.5), LINE - 1.5),
+                gpui::rgb(mark.color),
+                1.5,
+            );
         }
     }
 

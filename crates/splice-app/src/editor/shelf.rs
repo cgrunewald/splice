@@ -231,8 +231,10 @@ impl Editor {
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.shelf = shelf;
-                    if shelf == Shelf::Symbols {
-                        this.poll_symbols(cx);
+                    if let Shelf::Plugin(id) = shelf
+                        && let Some(plugin) = plugin::find(id)
+                    {
+                        plugin.shelf_opened(this, cx);
                     }
                     cx.notify();
                 }))
@@ -244,7 +246,10 @@ impl Editor {
             .child(tab(self, Shelf::Media, "Media", "film", cx))
             .child(tab(self, Shelf::Text, "Text", "text", cx))
             .child(tab(self, Shelf::Color, "Colour", "swatch", cx))
-            .child(tab(self, Shelf::Symbols, "Symbols", "symbol", cx))
+            .children(plugin::plugins().filter_map(|p| {
+                let t = p.shelf()?;
+                Some(tab(self, Shelf::Plugin(p.id()), t.label, t.glyph, cx))
+            }))
     }
 
     pub(super) fn render_shelf(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -353,29 +358,35 @@ impl Editor {
                     cards,
                 )
             }
-            Shelf::Symbols => {
-                let cards: Vec<AnyElement> = self
-                    .symbols
-                    .list
-                    .clone()
-                    .into_iter()
-                    .map(|entry| self.symbol_card(entry, cx))
-                    .collect();
-                self.shelf_grid(
-                    if cards.is_empty() {
-                        "Pieces you reuse in any movie: intros, lower thirds, logos. Select clips and \
-                         choose Make Symbol (⌥⌘K or +); titles become placeholders you fill in each time."
-                    } else {
-                        "Click to add at the playhead, or drag onto the timeline; fill in each use in the \
-                         inspector. To add one, select clips and choose + (⌥⌘K)."
-                    },
-                    cards,
-                )
-            }
+            Shelf::Plugin(id) => match plugin::find(id) {
+                Some(plugin) => plugin.render_shelf(self, cx),
+                None => div().into_any_element(),
+            },
         }
     }
 
-    fn shelf_grid(&self, hint: &'static str, cards: Vec<AnyElement>) -> AnyElement {
+    /// The symbols in your library.
+    pub(super) fn symbols_shelf(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let cards: Vec<AnyElement> = self
+            .symbols
+            .list
+            .clone()
+            .into_iter()
+            .map(|entry| self.symbol_card(entry, cx))
+            .collect();
+        self.shelf_grid(
+            if cards.is_empty() {
+                "Pieces you reuse in any movie: intros, lower thirds, logos. Select clips and \
+                 choose Make Symbol (⌥⌘K or +); titles become placeholders you fill in each time."
+            } else {
+                "Click to add at the playhead, or drag onto the timeline; fill in each use in the \
+                 inspector. To add one, select clips and choose + (⌥⌘K)."
+            },
+            cards,
+        )
+    }
+
+    pub fn shelf_grid(&self, hint: &'static str, cards: Vec<AnyElement>) -> AnyElement {
         div()
             .id("shelf")
             .flex_1()
@@ -524,7 +535,7 @@ impl Editor {
     }
 
     /// The layer just above everything under the playhead for `duration`.
-    pub(super) fn layer_above(&self, start: Time, duration: Time) -> usize {
+    pub fn layer_above(&self, start: Time, duration: Time) -> usize {
         self.doc
             .project
             .tracks
@@ -566,21 +577,8 @@ impl Editor {
     }
 
     pub(super) fn shelf_header_action(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.shelf == Shelf::Symbols {
-            let ready = !self.selection.is_empty();
-            return Some(
-                render::icon_button("make-symbol", "plus", ready)
-                    .tooltip(tip(
-                        if ready {
-                            "Make a symbol from the selection"
-                        } else {
-                            "Select clips to make a symbol"
-                        },
-                        Some("⌥⌘K"),
-                    ))
-                    .on_click(cx.listener(|this, _, window, cx| this.make_symbol_action(&MakeSymbol, window, cx)))
-                    .into_any_element(),
-            );
+        if let Shelf::Plugin(id) = self.shelf {
+            return plugin::find(id)?.shelf_action(self, cx);
         }
         (self.shelf == Shelf::Media).then(|| {
             render::icon_button("import", "plus", true)
@@ -590,12 +588,29 @@ impl Editor {
         })
     }
 
-    /// Tiles after the media that make new media: a score, a scene.
+    /// Makes a symbol from the selection.
+    pub(super) fn make_symbol_button(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let ready = !self.selection.is_empty();
+        render::icon_button("make-symbol", "plus", ready)
+            .tooltip(tip(
+                if ready {
+                    "Make a symbol from the selection"
+                } else {
+                    "Select clips to make a symbol"
+                },
+                Some("⌥⌘K"),
+            ))
+            .on_click(cx.listener(|this, _, window, cx| this.make_symbol_action(&MakeSymbol, window, cx)))
+            .into_any_element()
+    }
+
+    /// Tiles after the media that make new media, one for each plugin that
+    /// has something to start.
     pub(super) fn make_cards(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let card = self.card_width;
         let tile = |id: &'static str, glyph: &'static str, label: &'static str, hint: &'static str| {
             div()
-                .id(id)
+                .id(SharedString::from(format!("make-{id}")))
                 .group(id)
                 .w(px(card))
                 .flex()
@@ -627,52 +642,19 @@ impl Editor {
                         .child(label),
                 )
         };
-        vec![
-            tile(
-                "make-score",
-                "score",
-                "New score",
-                "Music to compose, or ask the assistant to",
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.new_score(window, cx)))
-            .into_any_element(),
-            tile(
-                "make-scene",
-                "scene",
-                "New scene",
-                "An animation or diagram: shapes, lines and words that move",
-            )
-            .on_click(cx.listener(|this, _, window, cx| this.new_scene(window, cx)))
-            .into_any_element(),
-        ]
-    }
-
-    /// A starter score at the playhead, open in its editor.
-    pub(super) fn new_score(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.player.position;
-        let track = self.doc.project.tracks.len();
-        let (id, _) = self.add_score(None, Some((at, track)), cx);
-        self.open_workbench(id, window, cx);
-        self.say("A starter score: edit the notes, or Ask the assistant to compose (⇧⌘A)");
-    }
-
-    /// A starter scene over what is at the playhead, open in its editor.
-    pub(super) fn new_scene(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.player.position;
-        let track = self.layer_above(at, 5 * SECOND);
-        let n = self
-            .doc
-            .project
-            .media
-            .iter()
-            .filter(|m| matches!(m.recipe, Some(splice_core::model::Recipe::Scene(_))))
-            .count();
-        let name = if n == 0 {
-            "Scene".to_string()
-        } else {
-            format!("Scene {}", n + 1)
-        };
-        let (id, _) = self.add_scene(name, None, 5 * SECOND, true, Some((at, track)), cx);
-        self.open_workbench(id, window, cx);
+        plugin::plugins()
+            .filter_map(|p| {
+                let make = p.make()?;
+                let command = PluginCommand {
+                    plugin: p.id(),
+                    command: plugin::MAKE,
+                };
+                Some(
+                    tile(p.id(), p.glyph(), make.label, make.hint)
+                        .on_click(cx.listener(move |this, _, window, cx| this.run_plugin(&command, window, cx)))
+                        .into_any_element(),
+                )
+            })
+            .collect()
     }
 }

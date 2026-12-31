@@ -176,7 +176,19 @@ Scenes (animation and diagrams: layers of shapes, lines, paths and words that mo
   scene remove --media M --remove NAME [--wait]
   scene check --file scene.json [--duration D]
                                  validate without changing anything: errors, warnings, an outline
-  open --media M                 open a score or scene in Splice's own editor (a symbol: its own window)
+
+Services (what a document has made elsewhere: lines of a script, spoken)
+  gather --media M [--wait]      have made whatever it still wants, and put it in, as one undo step.
+                                 What was made before is not made, or paid for, again
+  gather --media M --plan        how much that is, without doing it, and how far it is if under way
+  gather --media M --stop        stop after the piece under way; what is made is kept and used
+
+Secrets (keys to services, kept in the system's keychain)
+  secret list                    which there are, and whether each is stored; never what they are
+  secret set --name elevenlabs   shows the person a box to paste it in. Never ask them for it in words
+  secret remove --name elevenlabs
+
+  open --media M                 open a score, scene or other made media in Splice's own editor (a symbol: its own window)
 
 Symbols (pieces kept for reuse in any movie: intros, lower thirds, logos)
   symbol list                    your symbols: names, ids, lengths, canvas sizes, placeholders
@@ -600,6 +612,7 @@ fn time_value(flag: &str, raw: &str) -> Result<Value, String> {
 /// Turns `splice ctl` arguments into a request.
 fn build(args: &[String]) -> Result<Value, String> {
     let (command, rest) = args.split_first().ok_or(String::new())?;
+    let plugin = crate::editor::plugin::find(command);
     let mut request = Map::new();
     let mut words = Vec::new();
     let mut clips: Vec<Value> = Vec::new();
@@ -747,7 +760,8 @@ fn build(args: &[String]) -> Result<Value, String> {
                 request.insert("ripple".into(), json!(next(arg)?));
             }
             "--ripple" | "--separate" | "--spelling" | "--wait" | "--keep" | "--none" | "--all" | "--reset"
-            | "--clear" | "--seam" | "--drop" | "--plain" | "--replace" | "--heard" | "--board-only" => {
+            | "--clear" | "--seam" | "--drop" | "--plain" | "--replace" | "--heard" | "--board-only" | "--plan"
+            | "--stop" => {
                 request.insert(arg[2..].into(), json!(true));
             }
             "--done" | "--undone" => {
@@ -764,6 +778,12 @@ fn build(args: &[String]) -> Result<Value, String> {
             }
             "--hide" | "--show" => {
                 request.insert("hidden".into(), json!(arg == "--hide"));
+            }
+            flag if plugin.is_some_and(|p| p.options().contains(&flag)) => {
+                request.insert(flag[2..].into(), json!(value(next(arg)?)?));
+            }
+            flag if plugin.is_some_and(|p| p.switches().contains(&flag)) => {
+                request.insert(flag[2..].into(), json!(true));
             }
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             word => words.push(word.to_string()),
@@ -819,7 +839,7 @@ fn build(args: &[String]) -> Result<Value, String> {
             request.insert("command".into(), json!(words.join(" ")));
             "command"
         }
-        "score" | "scene" => {
+        _ if crate::editor::plugin::find(command).is_some_and(|p| p.scripted()) && command != "symbol" => {
             let sub = words.first().ok_or(format!("{command} expects new, read, write…"))?;
             request.insert("sub".into(), json!(sub));
             match (sub.as_str(), &words[1..]) {
@@ -839,6 +859,11 @@ fn build(args: &[String]) -> Result<Value, String> {
             command.as_str()
         }
         "open" => "open",
+        "gather" => "gather",
+        "secret" => {
+            request.insert("sub".into(), json!(words.first().map_or("list", |w| w.as_str())));
+            "secret"
+        }
         "symbol" => {
             request.insert("sub".into(), json!(words.first().map_or("list", |w| w.as_str())));
             "symbol"
@@ -917,12 +942,25 @@ fn build(args: &[String]) -> Result<Value, String> {
     Ok(Value::Object(request))
 }
 
+/// The whole usage, with what each plugin adds.
+fn usage() -> String {
+    let mut out = USAGE.trim_end().to_string();
+    for part in crate::editor::plugin::plugins().map(|p| p.usage().trim_end()) {
+        if !part.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(part);
+        }
+    }
+    out
+}
+
 /// The lines of the usage about `command`: each line that starts with it,
 /// and the lines indented under each. `None` when no line does.
 fn help_for(command: &str) -> Option<String> {
     let mut out = Vec::new();
     let mut taking = false;
-    for line in USAGE.lines() {
+    let usage = usage();
+    for line in usage.lines() {
         let starts = line
             .strip_prefix("  ")
             .filter(|l| !l.starts_with(' '))
@@ -943,7 +981,7 @@ fn help_for(command: &str) -> Option<String> {
 /// The `splice ctl` command line. Returns the exit code.
 pub fn cli(args: &[String]) -> i32 {
     if args.is_empty() || matches!(args[0].as_str(), "--help" | "-h" | "help") {
-        println!("{}", said(USAGE));
+        println!("{}", said(usage()));
         return 0;
     }
     // Which window: --project anywhere in the arguments, else $SPLICE_PROJECT.
@@ -959,14 +997,14 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let args = &rest[..];
     if args.is_empty() {
-        println!("{}", said(USAGE));
+        println!("{}", said(usage()));
         return 0;
     }
     // `story help`, `symbol --help`…: that command's part of the usage. (A
-    // scene's help is the scene format, which the window answers.)
+    // plugin with a format to describe answers `help` itself.)
     if let [group, ask, ..] = args
         && matches!(ask.as_str(), "help" | "--help" | "-h")
-        && group != "scene"
+        && !(ask == "help" && crate::editor::plugin::find(group).is_some_and(|p| p.helps()))
         && let Some(lines) = help_for(group)
     {
         println!("{}", said(lines));
@@ -978,14 +1016,14 @@ pub fn cli(args: &[String]) -> i32 {
             if !err.is_empty() {
                 eprintln!("splice ctl: {err}\n");
             }
-            eprintln!("{}", said(USAGE));
+            eprintln!("{}", said(usage()));
             return 2;
         }
     };
     let patient = matches!(request["cmd"].as_str(), Some("wait" | "import" | "frame"))
         || (matches!(
             request["cmd"].as_str(),
-            Some("export" | "score" | "scene" | "record" | "symbol")
+            Some(cmd) if matches!(cmd, "export" | "record" | "gather") || crate::editor::plugin::find(cmd).is_some()
         ) && request["wait"] == json!(true));
     let socket = match choose(project.as_deref()) {
         Ok(socket) => socket,

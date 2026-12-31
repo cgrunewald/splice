@@ -41,7 +41,7 @@ in videos, images and sound, layer them on a timeline, cut, play, export.
 2. **It makes what you would otherwise fetch.** Titles in any installed font,
    colour cards, green screen, masks and motion; music written as a score and
    played with real instruments; animated diagrams drawn from a short
-   description. No plug-ins, no second app.
+   description. No second app.
 3. **It plans as well as cuts.** A story board of beats, shots and reference
    pictures sits on the same timeline as the footage, and the screen recorder
    drops takes straight into the beat they are for.
@@ -225,6 +225,13 @@ with every clip of it following.
   second. The editor shows the JSON with syntax colours (and a swatch by
   each colour) beside the picture. **Edit** opens the file in your text
   editor, and every save re-renders it.
+
+Each of these is a plugin, and so are symbols: a plugin brings its own
+documents, renderer, editor and timeline, shelf, inspector sections, file
+formats, commands and `splice ctl` words. [docs/plugins.md](docs/plugins.md)
+says how to write one, here or in a repository of its own. One can have things
+made by a service, such as lines spoken by ElevenLabs: Splice asks you for the
+key, keeps it in the system's keychain, and pays for nothing twice.
 
 Renders are cached by what they are made from, and kept in the project file
 so it still opens anywhere.
@@ -438,6 +445,8 @@ with `make install-skill`) teaches Claude Code to use it.
 | `splice ctl score new / read / write / instruments` | compose music: a score as JSON |
 | `splice ctl scene new / read / write / help` | animations and diagrams, described as JSON |
 | `splice ctl scene sheet / frame / patch / add / remove / check` | see a scene's motion as a contact sheet; edit layers by name; validate first |
+| `splice ctl secret list / set / remove` | keys to services: asks the person for one, never shows it |
+| `splice ctl gather --media M [--plan / --stop]` | have made whatever a document still wants from a service, or say how much that is |
 | `splice ctl open --media M` | opens a score or scene in its editor |
 | `splice ctl seek`, `play`, `pause`, `select`, `command` | the playhead, selection and any menu command |
 | `splice ctl save`, `versions`, `export FILE [--wait]` | versions and export |
@@ -465,7 +474,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports go through
 | Crate | Owns |
 |---|---|
 | `crates/splice-core` | timeline model and edits, undo, the `.splice` file, export plans. No platform code. |
-| `crates/splice-app` | GPUI window, bin, viewer, timeline, ffmpeg decoding, playback, sound (cpal) |
+| `crates/splice-app` | GPUI window, plugins (`src/editor/plugins`), bin, viewer, timeline, ffmpeg decoding, playback, sound (cpal) |
 
 Decoding and export run ffmpeg as a child process. A bad file can't crash the
 editor, and codec support is whatever your ffmpeg has.

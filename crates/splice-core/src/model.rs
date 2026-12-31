@@ -12,7 +12,7 @@ use std::path::PathBuf;
 
 /// Version of the project JSON. Bump it and add a step to `migrate` when the
 /// shape changes.
-pub const SCHEMA: u32 = 7;
+pub const SCHEMA: u32 = 8;
 
 /// How long a still image runs when it is first placed.
 pub const IMAGE_DURATION: Time = 5 * SECOND;
@@ -103,11 +103,37 @@ pub enum Recipe {
     Scene(Scene),
     /// A piece of another timeline kept for reuse, with its placeholders filled in.
     Symbol(crate::symbol::Symbol),
+    /// Anything a plugin makes: a document only that plugin reads.
+    Plugin(Made),
+}
+
+/// A plugin's document, and what the timeline needs to know of its render
+/// without the plugin: a project still opens, plays and exports from the
+/// render kept in it where the plugin is missing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Made {
+    /// The plugin that reads `source`, by id.
+    pub plugin: String,
+    /// The document, as text.
+    pub source: String,
+    pub duration: Time,
+    /// See-through where nothing is drawn, so it overlays what is under it.
+    #[serde(default)]
+    pub transparent: bool,
+    /// Names the folder its file lives in, for editing outside Splice.
+    pub workspace: String,
+    /// Content hashes of files in the project that the document needs, so
+    /// they are kept with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
 }
 
 impl Recipe {
-    pub fn kind(&self) -> &'static str {
+    /// Names the plugin that makes this: `score`, `scene`, `symbol`, or the
+    /// id a plugin's own recipe carries.
+    pub fn kind(&self) -> &str {
         match self {
+            Recipe::Plugin(made) => &made.plugin,
             Recipe::Score(_) => "score",
             Recipe::Scene(_) => "scene",
             Recipe::Symbol(_) => "symbol",
@@ -139,6 +165,14 @@ impl Recipe {
                 hasher.update(format!("{}x{}@{}|", at.width, at.height, at.fps).as_bytes());
                 hasher.update(symbol.rendered(*settings).to_json().as_bytes());
             }
+            Recipe::Plugin(made) => {
+                let shape = format!(
+                    "{}|{}x{}@{}|{}|{}|",
+                    made.plugin, settings.width, settings.height, settings.fps, made.duration, made.transparent
+                );
+                hasher.update(shape.as_bytes());
+                hasher.update(made.source.as_bytes());
+            }
         }
         hasher.finalize().to_hex().to_string()
     }
@@ -152,6 +186,26 @@ impl Recipe {
                 0 => anyhow::bail!("the symbol {} is empty", symbol.name),
                 _ => Ok(symbol.length()),
             },
+            Recipe::Plugin(made) => Ok(made.duration),
+        }
+    }
+
+    /// Whether its picture can be clear in places, showing what is under it.
+    pub fn see_through(&self) -> bool {
+        match self {
+            Recipe::Score(_) => false,
+            Recipe::Scene(scene) => scene.transparent,
+            Recipe::Symbol(_) => true,
+            Recipe::Plugin(made) => made.transparent,
+        }
+    }
+
+    /// The text it is written as, and the folder that text is edited in.
+    pub fn code(&self) -> Option<(&str, &str)> {
+        match self {
+            Recipe::Scene(scene) => Some((&scene.source, &scene.workspace)),
+            Recipe::Plugin(made) => Some((&made.source, &made.workspace)),
+            Recipe::Score(_) | Recipe::Symbol(_) => None,
         }
     }
 }
@@ -447,6 +501,20 @@ impl Clip {
         } else {
             self.source_in + local
         }
+    }
+
+    /// When on the timeline it shows source time `source` (outside the clip
+    /// when the clip does not show it): the other way from `source_at`.
+    pub fn timeline_at(&self, source: Time) -> Time {
+        if self.frozen {
+            return self.start;
+        }
+        let along = if self.reverse {
+            self.source_out() - 1 - source
+        } else {
+            source - self.source_in
+        };
+        self.start + Self::scaled(along, 1.0 / self.speed)
     }
 
     /// Whether this clip changes how its source plays.
@@ -745,7 +813,9 @@ impl Project {
         // Time put in at the very end holds the last moment: a clip that
         // shows the end gets longer too.
         let end = self.media(id).map_or(Time::MAX, |m| match &m.recipe {
-            Some(Recipe::Scene(scene)) => scene.duration.min(m.duration),
+            Some(Recipe::Scene(Scene { duration, .. }) | Recipe::Plugin(Made { duration, .. })) => {
+                m.duration.min(*duration)
+            }
             _ => m.duration,
         });
         let mut changed = Vec::new();
@@ -1516,7 +1586,8 @@ fn migrate(value: &mut serde_json::Value) -> anyhow::Result<()> {
     // `placeholder` on clips, schema 6 speed, reverse, freeze, transitions,
     // colour and keyframes on clips, schema 7 effects, backdrops, hidden boxes,
     // letterboxes, titles that come in a piece at a time (and captions'
-    // word timings) and recordings' clicks; all default, so older projects
+    // word timings) and recordings' clicks, schema 8 plugins' own media (a
+    // recipe); all default, so older projects
     // need nothing.
     value["schema"] = SCHEMA.into();
     Ok(())
@@ -1549,6 +1620,65 @@ mod tests {
         let mut p = Project::default();
         let m = p.add_media(media(MediaKind::Video, duration));
         (p, m)
+    }
+
+    #[test]
+    fn a_clip_knows_when_it_shows_a_moment_of_its_source() {
+        let mut p = Project::default();
+        let id = p.add_media(Media {
+            recipe: None,
+            ..made("elsewhere", "{}")
+        });
+        let clip = p.insert_clip(id, 0, 3 * SECOND).unwrap();
+        for (speed, reverse) in [(1.0, false), (2.0, false), (0.5, true)] {
+            let mut c = p.clip(clip).unwrap().clone();
+            (c.speed, c.reverse, c.source_in) = (speed, reverse, SECOND);
+            for t in [c.start, c.start + SECOND / 2, c.start + SECOND] {
+                let back = c.timeline_at(c.source_at(t));
+                assert!((back - t).abs() <= 4, "{speed} {reverse}: {t} came back {back}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plugins_document_renders_again_when_it_changes() {
+        let settings = Settings::default();
+        let key = |source: &str, engine: &str| made("elsewhere", source).recipe.unwrap().key(&settings, engine);
+        assert_eq!(key("a", "1"), key("a", "1"));
+        assert_ne!(key("a", "1"), key("b", "1"));
+        assert_ne!(key("a", "1"), key("a", "2"));
+        let other = made("other", "a").recipe.unwrap();
+        assert_ne!(other.key(&settings, "1"), key("a", "1"));
+        assert_eq!(other.kind(), "other");
+        // And it comes back from the project file as it was.
+        let text = serde_json::to_string(&other).unwrap();
+        assert_eq!(serde_json::from_str::<Recipe>(&text).unwrap(), other);
+    }
+
+    fn made(plugin: &str, source: &str) -> Media {
+        Media {
+            id: MediaId(0),
+            name: "Show".into(),
+            hash: "h".into(),
+            ext: "mov".into(),
+            kind: MediaKind::Video,
+            duration: 10 * SECOND,
+            width: 1920,
+            height: 1080,
+            has_audio: false,
+            source: PathBuf::new(),
+            recipe: Some(Recipe::Plugin(Made {
+                plugin: plugin.into(),
+                source: source.into(),
+                duration: 10 * SECOND,
+                transparent: false,
+                workspace: "w".into(),
+                files: Vec::new(),
+            })),
+            content: None,
+            clicks: Vec::new(),
+            sync: 0,
+        }
     }
 
     #[test]

@@ -4,16 +4,16 @@
 //! the timeline. While a scene is edited its JSON also lives in a file, so a
 //! text editor or an assistant can change it and Splice picks that up.
 
-use crate::session::dirs;
 use crate::titles::{self, Picture};
 use anyhow::{Context, Result};
 use splice_core::model::{Align, Scene, Settings};
 use splice_core::motion::{self, Canvas, Kind, Layer, Paint, Spec};
-use splice_core::time::SECOND;
+use splice_core::time::{SECOND, Time};
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
+use std::rc::Rc;
 use tiny_skia::{
     Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint as Brush, PathBuilder, Pixmap, PixmapPaint,
     Point, RadialGradient, Rect, Shader, SpreadMode, Stroke, StrokeDash, Transform,
@@ -21,40 +21,6 @@ use tiny_skia::{
 
 /// Renders by this painter name the same bytes.
 pub const ENGINE: &str = "splice-scene-2|native";
-
-/// The file a scene's JSON lives in while it is edited.
-pub const SOURCE: &str = "scene.json";
-
-/// The folder a scene's file lives in.
-pub fn workspace(scene: &Scene) -> PathBuf {
-    dirs().cache.join("scenes").join(&scene.workspace)
-}
-
-/// A fresh name for a new scene's folder.
-pub fn new_workspace() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    blake3::hash(format!("{nanos}-{}", std::process::id()).as_bytes()).to_hex()[..16].to_string()
-}
-
-/// Writes the scene's JSON to its file (if it changed) and returns the path.
-pub fn write_file(scene: &Scene) -> Result<PathBuf> {
-    let dir = workspace(scene);
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(SOURCE);
-    if std::fs::read_to_string(&path).ok().as_deref() != Some(scene.source.as_str()) {
-        std::fs::write(&path, &scene.source)?;
-    }
-    Ok(path)
-}
-
-/// The scene's JSON as it is on disk now, and when it last changed.
-pub fn read_source(scene: &Scene) -> Option<(String, std::time::SystemTime)> {
-    let path = workspace(scene).join(SOURCE);
-    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?;
-    Some((std::fs::read_to_string(&path).ok()?, modified))
-}
 
 /// Paints frames of one scene, keeping drawn words between frames.
 pub struct Painter {
@@ -204,6 +170,12 @@ impl Painter {
             height,
             words: HashMap::new(),
         }
+    }
+
+    /// Draws `spec` in place of what it had, keeping the words already drawn.
+    pub fn draw(&mut self, spec: Spec, t: f64) -> Pixmap {
+        self.spec = spec;
+        self.frame(t)
     }
 
     /// The picture at `t` seconds, premultiplied RGBA.
@@ -395,7 +367,7 @@ fn gradient(g: &motion::Gradient, w: f32, h: f32, opacity: f64) -> Brush<'static
 }
 
 /// Straight-alpha RGBA, as ffmpeg's `rgba` wants it.
-fn straight(pixmap: &Pixmap) -> Vec<u8> {
+pub fn straight(pixmap: &Pixmap) -> Vec<u8> {
     let mut out = Vec::with_capacity(pixmap.data().len());
     for px in pixmap.pixels() {
         let c = px.demultiply();
@@ -405,10 +377,26 @@ fn straight(pixmap: &Pixmap) -> Vec<u8> {
 }
 
 /// Renders the scene to `out` (a .mov), calling `progress` with 0–1. Blocking.
-pub fn render(settings: &Settings, scene: &Scene, out: &Path, mut progress: impl FnMut(f32)) -> Result<()> {
+pub fn render(settings: &Settings, scene: &Scene, out: &Path, progress: &dyn Fn(f32)) -> Result<()> {
     let spec = Spec::parse(&scene.source)?;
+    let mut painter = Painter::new(spec, settings.width.max(2), settings.height.max(2));
+    encode(settings, scene.duration, scene.transparent, out, progress, &mut |t| {
+        Rc::new(straight(&painter.frame(t)))
+    })
+}
+
+/// Encodes painted frames to `out` (a .mov): `paint` gives the picture at a
+/// time in seconds, as straight-alpha RGBA the canvas's size. Blocking.
+pub fn encode(
+    settings: &Settings,
+    duration: Time,
+    transparent: bool,
+    out: &Path,
+    progress: &dyn Fn(f32),
+    paint: &mut dyn FnMut(f64) -> Rc<Vec<u8>>,
+) -> Result<()> {
     let (w, h, fps) = (settings.width.max(2), settings.height.max(2), settings.fps.max(1));
-    let frames = ((scene.duration as f64 / SECOND as f64) * fps as f64).round().max(1.0) as u64;
+    let frames = ((duration as f64 / SECOND as f64) * fps as f64).round().max(1.0) as u64;
     let partial = out.with_extension("partial.mov");
     let mut command = crate::ffmpeg::export_command()?;
     command
@@ -424,7 +412,7 @@ pub fn render(settings: &Settings, scene: &Scene, out: &Path, mut progress: impl
         ])
         .args(["-s", &format!("{w}x{h}"), "-r", &fps.to_string(), "-i", "-"])
         .args(["-c:v", "prores_ks", "-profile:v"]);
-    if scene.transparent {
+    if transparent {
         command.args(["4", "-pix_fmt", "yuva444p10le", "-alpha_bits", "16"]);
     } else {
         command.args(["3", "-pix_fmt", "yuv422p10le"]);
@@ -438,11 +426,9 @@ pub fn render(settings: &Settings, scene: &Scene, out: &Path, mut progress: impl
     let mut child = command.spawn().context("starting ffmpeg")?;
     let mut stdin = child.stdin.take().expect("piped");
     // Paint on this thread while ffmpeg encodes on its own.
-    let mut painter = Painter::new(spec, w, h);
     let mut failed = false;
     for f in 0..frames {
-        let pixmap = painter.frame(f as f64 / fps as f64);
-        if stdin.write_all(&straight(&pixmap)).is_err() {
+        if stdin.write_all(&paint(f as f64 / fps as f64)).is_err() {
             failed = true;
             break;
         }
@@ -453,7 +439,7 @@ pub fn render(settings: &Settings, scene: &Scene, out: &Path, mut progress: impl
     if !output.status.success() || failed {
         let _ = std::fs::remove_file(&partial);
         anyhow::bail!(
-            "encoding the scene failed: {}",
+            "encoding the picture failed: {}",
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
@@ -487,7 +473,7 @@ fn checker(pixmap: &mut Pixmap, x: f32, y: f32, w: f32, h: f32) {
     }
 }
 
-fn save(pixmap: &Pixmap, path: &Path) -> Result<()> {
+pub fn save(pixmap: &Pixmap, path: &Path) -> Result<()> {
     let image = image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), straight(pixmap))
         .ok_or_else(|| anyhow::anyhow!("bad picture"))?;
     image
@@ -507,9 +493,13 @@ pub fn still_png(source: &str, size: (u32, u32), t: f64, path: &Path) -> Result<
 /// The scene alone at `t` seconds, over a checkerboard where it is clear.
 pub fn still(settings: &Settings, source: &str, t: f64, path: &Path) -> Result<()> {
     let spec = Spec::parse(source)?;
-    let (w, h) = (settings.width.max(2), settings.height.max(2));
-    let mut painter = Painter::new(spec, w, h);
-    let frame = painter.frame(t);
+    let mut painter = Painter::new(spec, settings.width.max(2), settings.height.max(2));
+    still_of(&painter.frame(t), path)
+}
+
+/// A picture as a PNG, over a checkerboard where it is clear.
+pub fn still_of(frame: &Pixmap, path: &Path) -> Result<()> {
+    let (w, h) = (frame.width(), frame.height());
     let mut out = Pixmap::new(w, h).expect("a canvas");
     checker(&mut out, 0.0, 0.0, w as f32, h as f32);
     out.draw_pixmap(
@@ -526,7 +516,18 @@ pub fn still(settings: &Settings, source: &str, t: f64, path: &Path) -> Result<(
 /// Frames across the scene in a grid, each with its time: motion at a glance,
 /// for a reader that cannot watch it.
 pub fn sheet(settings: &Settings, source: &str, seconds: f64, every: Option<f64>, path: &Path) -> Result<Vec<f64>> {
-    let spec = Spec::parse(source)?;
+    let mut painter = Painter::new(Spec::parse(source)?, settings.width.max(2), settings.height.max(2));
+    sheet_of(settings, seconds, every, path, &mut |t| painter.frame(t))
+}
+
+/// `sheet`, of frames painted by anything.
+pub fn sheet_of(
+    settings: &Settings,
+    seconds: f64,
+    every: Option<f64>,
+    path: &Path,
+    paint: &mut dyn FnMut(f64) -> Pixmap,
+) -> Result<Vec<f64>> {
     let (w, h) = (settings.width.max(2), settings.height.max(2));
     let every = every.unwrap_or(seconds / 11.0).max(1.0 / settings.fps.max(1) as f64);
     let mut times: Vec<f64> = (0..)
@@ -551,15 +552,14 @@ pub fn sheet(settings: &Settings, source: &str, seconds: f64, every: Option<f64>
     );
     let mut out = Pixmap::new(sw.ceil() as u32, sh.ceil() as u32).expect("a sheet");
     out.fill(Color::from_rgba8(0x12, 0x15, 0x1f, 255));
-    let mut painter = Painter::new(spec, w, h);
     let scale = cell_w / w as f32;
     for (i, t) in times.iter().enumerate() {
         let (col, row) = (i % COLUMNS, i / COLUMNS);
         let x = GAP + col as f32 * (cell_w + GAP);
         let y = GAP + row as f32 * (cell_h + LABEL + GAP);
         checker(&mut out, x, y, cell_w, cell_h);
-        let frame = painter.frame(*t);
-        let paint = PixmapPaint {
+        let frame = paint(*t);
+        let smooth = PixmapPaint {
             quality: tiny_skia::FilterQuality::Bilinear,
             ..PixmapPaint::default()
         };
@@ -567,7 +567,7 @@ pub fn sheet(settings: &Settings, source: &str, seconds: f64, every: Option<f64>
             0,
             0,
             frame.as_ref(),
-            &paint,
+            &smooth,
             Transform::from_translate(x, y).pre_scale(scale, scale),
             None,
         );

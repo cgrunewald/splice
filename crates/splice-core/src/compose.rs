@@ -221,11 +221,7 @@ fn solid(project: &Project, clip: &Clip) -> bool {
         && look.keys.opacity.is_empty();
     plain
         && match project.source(clip) {
-            Some(Source::Media(m)) => match &m.recipe {
-                Some(Recipe::Scene(scene)) => !scene.transparent,
-                Some(Recipe::Symbol(_)) => false,
-                _ => true,
-            },
+            Some(Source::Media(m)) => !m.recipe.as_ref().is_some_and(Recipe::see_through),
             Some(Source::Generated(crate::model::Generator::Color { color })) => color & 0xff == 0xff,
             _ => false,
         }

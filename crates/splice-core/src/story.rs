@@ -722,6 +722,7 @@ impl Project {
             .flat_map(|m| {
                 let inner = match &m.recipe {
                     Some(crate::model::Recipe::Symbol(symbol)) => symbol.hashes(),
+                    Some(crate::model::Recipe::Plugin(made)) => made.files.clone(),
                     _ => Vec::new(),
                 };
                 std::iter::once(m.hash.clone()).chain(inner)

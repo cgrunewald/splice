@@ -28,17 +28,8 @@ pub enum Grab {
     },
     /// Dragging an inspector slider.
     Slider { field: inspector::Field, before: Project },
-    /// Dragging notes in a score's roll.
-    Note(workbench::NoteGrab),
-    /// Dragging a part's level or pan in the score's mixer.
-    Mix {
-        part: usize,
-        knob: workbench::Knob,
-        /// Where the drag began, and the fader's place then (0–1).
-        from: Point<Pixels>,
-        start: f64,
-        before: Project,
-    },
+    /// Something of a plugin's, in its workbench.
+    Plugin(Rc<dyn plugin::Held>),
 }
 
 /// A picture's clip, the part of the stage it shows in (inside its mask),
@@ -297,7 +288,7 @@ impl Editor {
     }
 
     /// The black canvas, its pictures, and the selected one's handles.
-    pub(super) fn render_stage(&mut self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
+    pub fn render_stage(&mut self, cx: &mut Context<Self>) -> Stateful<gpui::Div> {
         let settings = self.doc.project.settings;
         let canvas_size = (settings.width, settings.height);
         let layers = self.layers();
@@ -581,7 +572,9 @@ impl Editor {
                 .clip(*id)
                 .filter(|c| c.generator.is_none())
                 .and_then(|c| project.media(c.media))
-                .is_some_and(|m| matches!(&m.recipe, Some(Recipe::Scene(s)) if s.transparent))
+                .and_then(|m| m.recipe.as_ref())
+                // A symbol's own drawn part is what its frame is.
+                .is_some_and(|r| r.see_through() && !matches!(r, Recipe::Symbol(_)))
         };
         let pick = under.iter().find(|id| !clear(id)).or(under.first()).copied();
         match pick {
@@ -660,23 +653,36 @@ impl Editor {
                 let field = *field;
                 self.slide(field, at, cx);
             }
-            Some(Grab::Note(_)) => return self.note_drag(at, cx),
-            Some(Grab::Mix { .. }) => return self.mix_slide(at, cx),
+            Some(Grab::Plugin(held)) => {
+                let held = held.clone();
+                return held.drag(self, at, cx);
+            }
             None => return,
         }
         cx.notify();
+    }
+
+    /// Holds something of a plugin's until the mouse is let go.
+    pub fn hold(&mut self, what: impl plugin::Held) {
+        self.grab = Some(Grab::Plugin(Rc::new(what)));
+    }
+
+    /// What of a plugin's is held, when it is a `T`.
+    pub fn held<T: 'static>(&self) -> Option<&T> {
+        let Some(Grab::Plugin(held)) = &self.grab else {
+            return None;
+        };
+        (&**held as &dyn std::any::Any).downcast_ref()
     }
 
     /// Lets go: what changed becomes one undo step.
     pub(super) fn grab_end(&mut self, cx: &mut Context<Self>) {
         let before = match self.grab.take() {
             Some(Grab::Move { before, .. } | Grab::Scale { before, .. } | Grab::Slider { before, .. }) => before,
-            Some(Grab::Note(grab)) => {
-                self.note_drop(grab.before, cx);
-                return cx.notify();
-            }
-            Some(Grab::Mix { before, .. }) => {
-                self.note_drop(before, cx);
+            Some(Grab::Plugin(held)) => {
+                self.doc.commit(held.before());
+                self.after_edit();
+                self.reconcile_made(cx);
                 return cx.notify();
             }
             None => return,

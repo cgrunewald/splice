@@ -45,7 +45,6 @@ actions!(
         ToggleInspector,
         AddText,
         ChooseFont,
-        NewScore,
         ToggleStory,
         AddBeat,
         AddCue,
@@ -54,7 +53,6 @@ actions!(
         CutToScript,
         RecordScreen,
         PasteReference,
-        NewScene,
         MakeSymbol,
         BreakApart,
         AddTransition,
@@ -78,6 +76,15 @@ actions!(
         Quit,
     ]
 );
+
+/// Runs a plugin's command (`editor::plugin`): starting one of its documents,
+/// or one of its own.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = splice, no_json)]
+pub struct PluginCommand {
+    pub plugin: &'static str,
+    pub command: &'static str,
+}
 
 pub fn bind(cx: &mut App) {
     const G: Option<&str> = Some("Splice");
@@ -189,6 +196,31 @@ fn bind_here(bindings: impl IntoIterator<Item = KeyBinding>, cx: &mut App) {
 }
 
 pub fn menus() -> Vec<Menu> {
+    let mut menus = own_menus();
+    // What plugins add goes in File, after what Splice adds itself.
+    if let Some(file) = menus.iter_mut().find(|m| m.name == "File")
+        && let Some(at) = file
+            .items
+            .iter()
+            .position(|i| matches!(i, MenuItem::Action { action, .. } if action.as_any().is::<AddText>()))
+    {
+        let items = crate::editor::plugin::commands()
+            .into_iter()
+            .map(|(plugin, command, label)| {
+                // Menus say "New Score", as the rest of this one does.
+                let name = crate::editor::plugin::find(plugin).map_or("", |p| p.name());
+                let label = match command {
+                    crate::editor::plugin::MAKE => format!("New {name}"),
+                    _ => label.to_string(),
+                };
+                MenuItem::action(label, PluginCommand { plugin, command })
+            });
+        file.items.splice(at + 1..at + 1, items);
+    }
+    menus
+}
+
+fn own_menus() -> Vec<Menu> {
     vec![
         Menu {
             name: "Splice".into(),
@@ -212,8 +244,6 @@ pub fn menus() -> Vec<Menu> {
                 MenuItem::separator(),
                 MenuItem::action("Import Media…", Import),
                 MenuItem::action("Add Text", AddText),
-                MenuItem::action("New Score", NewScore),
-                MenuItem::action("New Scene", NewScene),
                 MenuItem::separator(),
                 MenuItem::action("Load Script…", LoadScript),
                 MenuItem::action("Record Screen…", RecordScreen),
@@ -298,6 +328,22 @@ pub fn menus() -> Vec<Menu> {
 
 /// Everything the command menu lists: label, keys, action.
 pub fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
+    let mut all = own_commands();
+    all.extend(
+        crate::editor::plugin::commands()
+            .into_iter()
+            .map(|(plugin, command, label)| {
+                (
+                    label,
+                    "",
+                    Box::new(PluginCommand { plugin, command }) as Box<dyn Action>,
+                )
+            }),
+    );
+    all
+}
+
+fn own_commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
     vec![
         ("Ask the assistant", "⇧⌘A", Box::new(AskAgent)),
         ("Play / pause", "Space", Box::new(PlayPause)),
@@ -334,8 +380,6 @@ pub fn commands() -> Vec<(&'static str, &'static str, Box<dyn Action>)> {
         ("Show / hide inspector", "⌘2", Box::new(ToggleInspector)),
         ("Add text at the playhead", "T  ⌘T", Box::new(AddText)),
         ("Choose font (selected title)", "", Box::new(ChooseFont)),
-        ("New score (music to compose)", "", Box::new(NewScore)),
-        ("New scene (animation or diagram)", "", Box::new(NewScene)),
         (
             "Make a symbol from the selection (reuse it anywhere)",
             "⌥⌘K",

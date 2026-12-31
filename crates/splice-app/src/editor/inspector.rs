@@ -601,7 +601,7 @@ impl Editor {
 
     // Small controls.
 
-    pub(super) fn chip(
+    pub fn chip(
         &self,
         id: impl Into<SharedString>,
         label: &str,
@@ -635,7 +635,7 @@ impl Editor {
             .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
     }
 
-    pub(super) fn swatch(
+    pub fn swatch(
         &self,
         id: impl Into<SharedString>,
         color: Option<u32>,
@@ -758,7 +758,7 @@ impl Editor {
             )
     }
 
-    pub(super) fn section(&self, title: &str) -> gpui::Div {
+    pub fn section(&self, title: &str) -> gpui::Div {
         div()
             .px(px(16.0))
             .pt(px(14.0))
@@ -908,13 +908,10 @@ impl Editor {
         let id = clip.id;
         let project = &self.doc.project;
         let (glyph, kind, visual, audio, media_clip) = match project.source(&clip) {
-            Some(Source::Media(m)) if matches!(m.recipe, Some(splice_core::model::Recipe::Symbol(_))) => {
-                ("symbol", "Symbol", true, m.has_audio, false)
+            Some(Source::Media(m)) if m.recipe.is_some() => {
+                let (glyph, kind) = plugin::made(m).map_or(("film", "Made elsewhere"), |p| (p.glyph(), p.name()));
+                (glyph, kind, m.is_visual(), m.has_audio, false)
             }
-            Some(Source::Media(m)) if m.recipe.is_some() => match m.kind {
-                MediaKind::Audio => ("score", "Score", false, true, false),
-                _ => ("scene", "Scene", true, false, false),
-            },
             Some(Source::Media(m)) => match m.kind {
                 MediaKind::Video => ("film", "Video", true, m.has_audio, true),
                 MediaKind::Image => ("image", "Picture", true, false, true),
@@ -939,75 +936,16 @@ impl Editor {
         let (graded, timed) = match project.source(&clip) {
             Some(Source::Media(m)) => (
                 m.is_visual(),
-                m.is_timed() && !matches!(m.recipe, Some(splice_core::model::Recipe::Symbol(_))),
+                m.is_timed() && plugin::made(m).is_none_or(|p| p.retimes()),
             ),
             _ => (false, false),
         };
         let mut sections: Vec<AnyElement> = Vec::new();
-        let symbol = project
-            .media(clip.media)
-            .filter(|_| clip.generator.is_none())
-            .and_then(|m| match &m.recipe {
-                Some(splice_core::model::Recipe::Symbol(s)) => Some((m.id, s.clone())),
-                _ => None,
-            });
-        let made = project
-            .media(clip.media)
-            .filter(|_| clip.generator.is_none() && symbol.is_none())
-            .and_then(|m| m.recipe.as_ref().map(|r| (m.id, r.kind())));
-        if let Some((media, symbol)) = &symbol {
-            sections.extend(self.symbol_sections(id, *media, symbol, window, cx));
+        if let Some((media, plugin, recipe)) = self.plugin_of_clip(&clip) {
+            sections.extend(plugin.inspect(self, id, media, &recipe, window, cx));
         }
         if self.editing_a_symbol() {
             sections.push(self.placeholder_section(id, &clip, window, cx));
-        }
-        if let Some((media, kind)) = made {
-            let (glyph, label, hint) = if kind == "score" {
-                (
-                    "score",
-                    "Edit the score",
-                    "Notes, instruments and tempo, or ask the assistant to compose.",
-                )
-            } else {
-                (
-                    "scene",
-                    "Edit the scene",
-                    "Its layers and motion beside the picture, or ask the assistant.",
-                )
-            };
-            sections.push(
-                self.section(if kind == "score" { "Score" } else { "Scene" })
-                    .child(
-                        div()
-                            .id("open-workbench")
-                            .h(px(32.0))
-                            .rounded(px(8.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(7.0))
-                            .cursor_pointer()
-                            .bg(Theme::text())
-                            .hover(|s| s.bg(Theme::subtext()))
-                            .child(icon(glyph, Theme::ground()).size(px(13.0)))
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(Theme::ground())
-                                    .child(label),
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| this.open_workbench(media, window, cx))),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .line_height(px(16.0))
-                            .text_color(Theme::overlay())
-                            .child(hint),
-                    )
-                    .into_any_element(),
-            );
         }
         match &clip.generator {
             Some(Generator::Text(title)) => sections.push(
@@ -1104,6 +1042,48 @@ impl Editor {
                     .overflow_y_scroll()
                     .children(sections),
             )
+    }
+
+    /// A plugin's section with the button that opens a document in its own
+    /// editor, and a line on what is there.
+    pub fn open_section<P: plugin::Plugin + ?Sized>(
+        &self,
+        media: MediaId,
+        plugin: &P,
+        hint: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.section(plugin.name())
+            .child(
+                div()
+                    .id("open-workbench")
+                    .h(px(32.0))
+                    .rounded(px(8.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(7.0))
+                    .cursor_pointer()
+                    .bg(Theme::text())
+                    .hover(|s| s.bg(Theme::subtext()))
+                    .child(icon(plugin.glyph(), Theme::ground()).size(px(13.0)))
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(Theme::ground())
+                            .child(format!("Edit the {}", plugin.name().to_lowercase())),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_workbench(media, window, cx))),
+            )
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .line_height(px(16.0))
+                    .text_color(Theme::overlay())
+                    .child(hint),
+            )
+            .into_any_element()
     }
 
     fn text_section(

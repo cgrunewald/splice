@@ -677,7 +677,12 @@ impl Editor {
         let project = &self.doc.project;
         let clip = project.visual_stack(mid).into_iter().rev().find_map(|(c, s)| match s {
             // A see-through scene shows little on its own: look under it.
-            Source::Media(m) if !matches!(&m.recipe, Some(splice_core::model::Recipe::Scene(sc)) if sc.transparent) => {
+            Source::Media(m)
+                if !m
+                    .recipe
+                    .as_ref()
+                    .is_some_and(|r| r.see_through() && !matches!(r, splice_core::model::Recipe::Symbol(_))) =>
+            {
                 Some(c)
             }
             _ => None,

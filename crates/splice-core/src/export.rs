@@ -1277,14 +1277,7 @@ fn clip_frames(
     // file before the export (reversing holds a piece in memory, and every
     // input of one ffmpeg decodes at once), padded to its exact length so
     // the pieces stay in step with the sound. Then joined.
-    let see_through = matches!(
-        &media.recipe,
-        Some(crate::model::Recipe::Symbol(_))
-            | Some(crate::model::Recipe::Scene(crate::model::Scene {
-                transparent: true,
-                ..
-            }))
-    );
+    let see_through = media.recipe.as_ref().is_some_and(crate::model::Recipe::see_through);
     let mut pieces = Vec::new();
     let mut top = hi;
     while top > lo {

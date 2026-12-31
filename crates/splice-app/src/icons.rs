@@ -144,7 +144,7 @@ impl AssetSource for Icons {
         let Some(name) = path.strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg")) else {
             return Ok(None);
         };
-        Ok(icon(name).map(|body| {
+        Ok(icon(name).or_else(|| crate::editor::plugin::icon(name)).map(|body| {
             let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" {STROKE}>{body}</svg>"#);
             Cow::Owned(svg.into_bytes())
         }))

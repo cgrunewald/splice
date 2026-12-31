@@ -19,7 +19,7 @@ const VIEWER_MIN: (f32, f32) = (360.0, 220.0);
 /// and their thumbnails' height for their width.
 pub(super) const CARD_MIN: f32 = 72.0;
 pub(super) const CARD_GAP: f32 = 10.0;
-pub(super) const CARD_ASPECT: f32 = 9.0 / 16.0;
+pub const CARD_ASPECT: f32 = 9.0 / 16.0;
 /// The panel's side padding.
 pub(super) const SHELF_PAD: f32 = 14.0;
 
@@ -67,7 +67,7 @@ impl Render for Tip {
     }
 }
 
-pub(super) fn tip(
+pub fn tip(
     text: impl Into<SharedString>,
     keys: Option<&'static str>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
@@ -116,7 +116,7 @@ fn window_buttons(window: &Window) -> Option<impl IntoElement + use<>> {
 }
 
 /// A square icon control that brightens on hover.
-pub(super) fn icon_button(id: impl Into<SharedString>, name: &str, enabled: bool) -> Stateful<gpui::Div> {
+pub fn icon_button(id: impl Into<SharedString>, name: &str, enabled: bool) -> Stateful<gpui::Div> {
     let id: SharedString = id.into();
     let group: SharedString = format!("{id}-group").into();
     let color: Rgba = if enabled { Theme::subtext() } else { Theme::surface2() };
@@ -147,7 +147,7 @@ pub(super) fn panel() -> gpui::Div {
         .border_color(Theme::edge())
 }
 
-pub(super) fn caps(text: &str) -> gpui::Div {
+pub fn caps(text: &str) -> gpui::Div {
     div()
         .text_size(px(10.0))
         .font_weight(FontWeight::SEMIBOLD)
@@ -343,12 +343,13 @@ impl Render for Editor {
                 }
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &NewScore, window, cx| this.new_score(window, cx)))
-            .on_action(cx.listener(|this, _: &NewScene, window, cx| this.new_scene(window, cx)))
+            .on_action(cx.listener(|this, command: &PluginCommand, window, cx| this.run_plugin(command, window, cx)))
             .on_action(cx.listener(|this, _: &ShowMedia, _, cx| this.show_shelf(Shelf::Media, cx)))
             .on_action(cx.listener(|this, _: &ShowTextStyles, _, cx| this.show_shelf(Shelf::Text, cx)))
             .on_action(cx.listener(|this, _: &ShowColours, _, cx| this.show_shelf(Shelf::Color, cx)))
-            .on_action(cx.listener(|this, _: &ShowSymbols, _, cx| this.show_shelf(Shelf::Symbols, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowSymbols, _, cx| this.show_shelf(Shelf::Plugin(plugins::symbol::ID), cx)),
+            )
             .on_action(cx.listener(Self::make_symbol_action))
             .on_action(cx.listener(Self::break_apart_action))
             .on_action(cx.listener(Self::add_transition_action))
@@ -833,9 +834,7 @@ impl Editor {
             .project
             .media
             .iter()
-            // Uses of symbols live on the timeline and the Symbols shelf; each
-            // use is its own media, so listing them would repeat one symbol.
-            .filter(|m| !matches!(m.recipe, Some(splice_core::model::Recipe::Symbol(_))))
+            .filter(|m| plugin::made(m).is_none_or(|p| p.listed()))
             .map(|media| {
                 let assets = self.library.get(&media.hash);
                 let thumb = assets.and_then(|a| a.thumb.clone());
@@ -855,13 +854,13 @@ impl Editor {
                     generator: None,
                     symbol: None,
                 };
-                let (kind_icon, badge) = match media.kind {
-                    MediaKind::Image => ("image", None),
-                    MediaKind::Audio if media.recipe.is_some() => ("score", Some(clock(media.duration))),
-                    MediaKind::Audio => ("music", Some(clock(media.duration))),
-                    MediaKind::Video if media.recipe.is_some() => ("scene", Some(clock(media.duration))),
-                    MediaKind::Video => ("film", Some(clock(media.duration))),
+                let own_icon = match media.kind {
+                    MediaKind::Image => "image",
+                    MediaKind::Audio => "music",
+                    MediaKind::Video => "film",
                 };
+                let kind_icon = plugin::made(media).map_or(own_icon, |p| p.glyph());
+                let badge = media.is_timed().then(|| clock(media.duration));
                 div()
                     .id(("media", id.0 as usize))
                     .group(group.clone())
@@ -907,9 +906,8 @@ impl Editor {
                                 d.child(img(image).size_full().rounded(px(6.0)).object_fit(ObjectFit::Cover))
                             })
                             .when(media.kind == MediaKind::Audio, |d| {
-                                let made = media.recipe.is_some();
                                 d.bg(Theme::clip_audio())
-                                    .child(icon(if made { "score" } else { "music" }, Theme::wave()).size(px(20.0)))
+                                    .child(icon(kind_icon, Theme::wave()).size(px(20.0)))
                             })
                             .when(loading, |d| {
                                 d.child(
@@ -1319,6 +1317,7 @@ impl Editor {
     }
 
     fn render_timeline(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.remember_marks();
         let art: HashMap<MediaId, ClipArt> = self
             .doc
             .project
@@ -1336,7 +1335,11 @@ impl Editor {
                         peaks: a.and_then(|a| a.peaks.clone()),
                         size: (m.width, m.height),
                         offline: a.is_some_and(|a| a.path.is_none() && !a.loading),
-                        outdated: matches!(&m.recipe, Some(splice_core::model::Recipe::Symbol(s)) if self.has_newer(s)),
+                        outdated: m
+                            .recipe
+                            .as_ref()
+                            .is_some_and(|r| plugin::of(r).is_some_and(|p| p.outdated(self, r))),
+                        marks: self.made.marks.get(&m.hash).cloned().unwrap_or_default(),
                     },
                 )
             })
@@ -2064,6 +2067,9 @@ impl Editor {
                     )
                     .child(footer("⏎ send  ·  ⇧⏎ new line  ·  esc close"))
             }
+            Overlay::Prompt(prompt) => panel()
+                .child(self.prompt_body(prompt))
+                .child(footer("⏎ done  ·  esc cancel")),
             Overlay::Versions { list, index } => {
                 let now = SystemTime::now();
                 let items: Vec<_> = list

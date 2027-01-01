@@ -49,6 +49,11 @@ impl History {
         !self.redo.is_empty()
     }
 
+    /// Every state undo or redo can bring back.
+    pub fn states(&self) -> impl Iterator<Item = &Project> {
+        self.undo.iter().chain(&self.redo)
+    }
+
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();

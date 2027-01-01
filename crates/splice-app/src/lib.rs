@@ -31,6 +31,7 @@ mod session;
 mod speech;
 mod symbols;
 mod theme;
+mod tidy;
 mod timeline;
 mod titles;
 

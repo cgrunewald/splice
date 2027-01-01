@@ -888,6 +888,8 @@ impl Editor {
                 };
                 self.after_edit();
                 if changed {
+                    // What comes back may have to be unpacked or rendered again.
+                    self.prepare_media(cx);
                     self.edited()
                 } else {
                     fail(format!("nothing to {cmd}"))
@@ -1435,7 +1437,7 @@ impl Editor {
                     "height": m.is_visual().then_some(m.height),
                     "audio": m.has_audio,
                     "file": assets.and_then(|a| a.path.as_ref()),
-                    "ready": assets.is_some_and(|a| a.path.is_some() && !a.loading),
+                    "ready": assets.is_some_and(|a| a.path.as_ref().is_some_and(|p| p.exists()) && !a.loading),
                     "made": m.recipe.as_ref().map(|r| r.kind()),
                     "rendering": self.render_of(m.id).map(|r| r.progress()),
                     "render_error": self.made.errors.get(&m.id),

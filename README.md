@@ -410,6 +410,11 @@ its media intact.
   start as `~/Movies/Splice/Untitled N.splice`; ⌘S on one asks where to keep it.
 - **Versions**: autosaves and saves (⌘S) are both kept in the file. ⇧⌘H
   lists them, and restoring one is an ordinary edit, so ⌘Z takes it back.
+- **Size**: once a project has been quiet for 20 seconds, what nothing needs
+  leaves its file and the file shrinks. The newest version and your saves keep
+  their renders; an older autosave keeps its imported media and its recipes,
+  so restoring one may render again. Copies and renders in the cache are
+  trimmed to 20 GB beyond what the open project uses, longest unused first.
 - **Formats are versioned**: the file records its format version and the
   project JSON its schema, and both have upgrade hooks.
 

@@ -3,7 +3,7 @@
 //! moments worth marking. Beats are the edit's spine: footage laid into a
 //! beat belongs to it, so moving or resizing a beat carries its footage.
 
-use crate::model::{Clip, ClipId, Project};
+use crate::model::{Clip, ClipId, Project, Recipe};
 use crate::time::{SECOND, Time};
 use serde::{Deserialize, Serialize};
 
@@ -707,34 +707,39 @@ impl Project {
     /// Every content hash the project needs kept: its media and the story's
     /// reference pictures.
     pub fn hashes(&self) -> Vec<String> {
+        self.hashes_but(&|_| false)
+    }
+
+    /// The hashes of what cannot be made again: `hashes` without the renders
+    /// of recipes `remade` says can be rendered anew. What those recipes are
+    /// made from stays.
+    pub fn lasting_hashes(&self, remade: &dyn Fn(&Recipe) -> bool) -> Vec<String> {
+        self.hashes_but(remade)
+    }
+
+    fn hashes_but(&self, left_out: &dyn Fn(&Recipe) -> bool) -> Vec<String> {
+        let media = self.media.iter().flat_map(|m| {
+            let inner = match &m.recipe {
+                Some(Recipe::Symbol(symbol)) => symbol.hashes(),
+                Some(Recipe::Plugin(made)) => made.files.clone(),
+                _ => Vec::new(),
+            };
+            let own = !m.recipe.as_ref().is_some_and(left_out);
+            own.then(|| m.hash.clone()).into_iter().chain(inner)
+        });
+        let shots = self
+            .story
+            .beats
+            .iter()
+            .flat_map(|b| &b.shots)
+            .filter_map(|s| s.image.as_ref().map(|i| i.hash.clone()));
         let pictures = self
             .bible
             .entries
             .iter()
             .flat_map(|e| &e.pictures)
             .map(|s| s.hash.clone());
-        self.media_hashes().into_iter().chain(pictures).collect()
-    }
-
-    fn media_hashes(&self) -> Vec<String> {
-        self.media
-            .iter()
-            .flat_map(|m| {
-                let inner = match &m.recipe {
-                    Some(crate::model::Recipe::Symbol(symbol)) => symbol.hashes(),
-                    Some(crate::model::Recipe::Plugin(made)) => made.files.clone(),
-                    _ => Vec::new(),
-                };
-                std::iter::once(m.hash.clone()).chain(inner)
-            })
-            .chain(
-                self.story
-                    .beats
-                    .iter()
-                    .flat_map(|b| &b.shots)
-                    .filter_map(|s| s.image.as_ref().map(|i| i.hash.clone())),
-            )
-            .collect()
+        media.chain(shots).chain(pictures).collect()
     }
 
     pub fn add_cue(&mut self, at: Time, label: &str) -> CueId {

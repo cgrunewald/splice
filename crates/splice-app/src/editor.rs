@@ -498,12 +498,13 @@ impl Editor {
             if self
                 .library
                 .get(&media.hash)
-                .is_some_and(|a| a.path.is_some() || a.loading)
+                .is_some_and(|a| a.path.as_ref().is_some_and(|p| p.exists()) || a.loading)
             {
                 continue;
             }
             let cached = library::cache_path(cache, &media);
             if cached.exists() {
+                crate::tidy::used(&cached);
                 self.library.entry(&media.hash).path = Some(cached.clone());
                 self.build_assets(media, cached, cx);
             } else if self.doc.store.has_media(&media.hash).unwrap_or(false) {
@@ -520,6 +521,9 @@ impl Editor {
     }
 
     fn unpack(&mut self, media: Media, dest: PathBuf, cx: &mut Context<Self>) {
+        if !self.made.unpacking.insert(media.hash.clone()) {
+            return;
+        }
         let store_path = self.doc.path().to_path_buf();
         self.library.entry(&media.hash).loading = true;
         self.working += 1;
@@ -531,6 +535,7 @@ impl Editor {
                 .await;
             this.update(cx, |editor, cx| {
                 editor.working -= 1;
+                editor.made.unpacking.remove(&media.hash);
                 match result {
                     Ok(()) => {
                         editor.library.entry(&media.hash).path = Some(dest.clone());

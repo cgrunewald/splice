@@ -140,6 +140,8 @@ fn resolve_all(store: &Store, project: &Project) -> anyhow::Result<std::collecti
             } else {
                 anyhow::bail!("{} is missing", media.name);
             }
+        } else {
+            crate::tidy::used(&cached);
         }
         paths.insert(media.hash.clone(), cached);
     }

@@ -35,6 +35,8 @@ pub struct Made {
     pub marks: HashMap<String, Arc<Vec<plugin::Mark>>>,
     /// When each document's file last changed, as last read.
     pub seen: HashMap<MediaId, SystemTime>,
+    /// Hashes of media being copied from the project file to the cache.
+    pub unpacking: std::collections::HashSet<String>,
 }
 
 /// Where a render of a symbol keeps the part of its frame it draws on.
@@ -141,13 +143,14 @@ impl Editor {
             let ready = self.library.get(&key).is_some_and(|a| {
                 a.path
                     .as_ref()
-                    .is_some_and(|p| p.ends_with(format!("{key}.{}", media.ext)))
+                    .is_some_and(|p| p.ends_with(format!("{key}.{}", media.ext)) && p.exists())
             });
             if ready || self.made.renders.contains_key(&key) {
                 continue;
             }
             let cached = library::cache_path(&cache, &media);
             if cached.exists() {
+                crate::tidy::used(&cached);
                 self.finish_render(media.id, &key, Ok(cached), cx);
             } else if self.doc.store.has_media(&key).unwrap_or(false) {
                 self.unpack(media, cached, cx);
@@ -161,11 +164,12 @@ impl Editor {
     /// from the cache or the project file.
     fn play_as_rendered(&mut self, media: Media, cx: &mut Context<Self>) {
         let known = self.library.get(&media.hash);
-        if known.is_some_and(|a| a.path.is_some() || a.loading) {
+        if known.is_some_and(|a| a.path.as_ref().is_some_and(|p| p.exists()) || a.loading) {
             return;
         }
         let cached = library::cache_path(&dirs().cache, &media);
         if cached.exists() {
+            crate::tidy::used(&cached);
             self.library.entry(&media.hash).path = Some(cached.clone());
             self.build_assets(media, cached, cx);
         } else if self.doc.store.has_media(&media.hash).unwrap_or(false) {
@@ -580,7 +584,7 @@ impl Editor {
             "name": media.name,
             "made": media.recipe.as_ref().map(|r| r.kind()),
             "duration": splice_core::time::secs(media.duration),
-            "ready": assets.is_some_and(|a| a.path.is_some() && !a.loading),
+            "ready": assets.is_some_and(|a| a.path.as_ref().is_some_and(|p| p.exists()) && !a.loading),
             "rendering": self.render_of(id).map(|r| r.progress()),
             "render_error": self.made.errors.get(&id),
         })

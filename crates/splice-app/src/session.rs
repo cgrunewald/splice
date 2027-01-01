@@ -4,11 +4,13 @@
 //! ~/Movies/Splice and are autosaved there from the first edit; Save As moves
 //! them wherever you like. Every autosave and save is a version in the file.
 
+use crate::tidy::{self, Tidy};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use splice_core::history::History;
 use splice_core::model::Project;
 use splice_core::store::{EXTENSION, Store, Version, VersionKind};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -57,6 +59,8 @@ pub struct Document {
     pub last_write: Option<Instant>,
     /// Counts changes, so a reader can tell whether the project moved on.
     pub revision: u64,
+    /// The tidy-up started by the last write.
+    tidy: Option<Tidy>,
 }
 
 impl Document {
@@ -75,7 +79,9 @@ impl Document {
     pub fn open(path: &Path) -> Result<Document> {
         let store = Store::open(path)?;
         let project = store.latest()?.unwrap_or_default();
-        Ok(Document::with(store, project))
+        let mut doc = Document::with(store, project);
+        doc.tidy_later();
+        Ok(doc)
     }
 
     fn with(store: Store, project: Project) -> Document {
@@ -87,6 +93,7 @@ impl Document {
             edited: false,
             last_write: None,
             revision: 0,
+            tidy: None,
         }
     }
 
@@ -123,6 +130,9 @@ impl Document {
 
     /// Marks the project changed without an undo step (a render finishing).
     pub fn touch(&mut self) {
+        if let Some(tidy) = &self.tidy {
+            tidy.stop();
+        }
         self.revision += 1;
         self.dirty = true;
         self.edited = true;
@@ -157,28 +167,59 @@ impl Document {
         if !self.dirty {
             return Ok(false);
         }
+        if self.tidy.as_ref().is_some_and(Tidy::is_running) {
+            // Edits stopped it; it lets go of the file in a moment, and the
+            // next autosave writes this.
+            return Ok(false);
+        }
+        self.write_auto()?;
+        self.tidy_later();
+        Ok(true)
+    }
+
+    fn write_auto(&mut self) -> Result<()> {
         self.store.save_version(&self.project, VersionKind::Auto, None)?;
         self.dirty = false;
         self.last_write = Some(Instant::now());
-        Ok(true)
+        Ok(())
+    }
+
+    /// Tidies the project file and the cache once things are quiet.
+    fn tidy_later(&mut self) {
+        let mut live: HashSet<String> = self.project.hashes().into_iter().collect();
+        for project in self.history.states() {
+            live.extend(project.lasting_hashes(&tidy::remade));
+        }
+        match Tidy::start(&self.store, dirs().cache.clone(), live) {
+            Ok(tidy) => self.tidy = Some(tidy),
+            Err(e) => eprintln!("splice: could not tidy {}: {e}", self.path().display()),
+        }
+    }
+
+    /// Ends a tidy-up, so that a write does not wait for it.
+    fn end_tidy(&mut self) {
+        if let Some(tidy) = self.tidy.take() {
+            tidy.end();
+        }
     }
 
     /// Writes a version you chose to keep.
     pub fn save(&mut self, label: Option<&str>) -> Result<()> {
+        self.end_tidy();
         self.store.save_version(&self.project, VersionKind::Save, label)?;
         self.dirty = false;
         self.edited = false;
         self.last_write = Some(Instant::now());
-        // Bytes no kept version uses (old renders, replaced media) go.
-        if let Err(e) = self.store.collect_garbage() {
-            eprintln!("splice: could not tidy {}: {e}", self.path().display());
-        }
+        self.tidy_later();
         Ok(())
     }
 
     /// Saves a copy at `dest` and continues there. An untitled original is removed.
     pub fn save_as(&mut self, dest: &Path) -> Result<()> {
-        self.autosave()?;
+        self.end_tidy();
+        if self.dirty {
+            self.write_auto()?;
+        }
         let old = self.path().to_path_buf();
         let was_untitled = self.is_untitled();
         self.store.copy_to(dest)?;
@@ -205,12 +246,16 @@ impl Document {
     /// Final write before the document goes away. An untitled project nobody
     /// touched is deleted rather than left as clutter.
     pub fn finish(&mut self) {
+        self.end_tidy();
         let path = self.path().to_path_buf();
         if self.is_untitled() && self.project.is_empty() && self.project.media.is_empty() {
             let _ = std::fs::remove_file(path);
             return;
         }
-        if let Err(e) = self.autosave() {
+        if !self.dirty {
+            return;
+        }
+        if let Err(e) = self.write_auto() {
             eprintln!("splice: could not save {}: {e}", path.display());
         }
     }
